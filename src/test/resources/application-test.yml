@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    url: ${POS_TEST_DB_URL:jdbc:postgresql://localhost:5432/horeca_test}
+    username: postgres
+    password: ""
+  flyway:
+    clean-disabled: false
+pos:
+  jwt:
+    secret: test-secret-test-secret-test-secret-0123456789
+  bootstrap:
+    super-admin-password: admin-pass-123

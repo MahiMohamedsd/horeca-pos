@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: horeca-pos
+  datasource:
+    url: ${POS_DB_URL:jdbc:postgresql://localhost:5432/horeca}
+    username: ${POS_DB_USER:postgres}
+    password: ${POS_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+pos:
+  jwt:
+    # 32+ bytes. Must be set in every real environment.
+    secret: ${POS_JWT_SECRET:}
+    ttl-hours: 12
+  login:
+    max-failures: 5
+    lock-minutes: 15
+  bootstrap:
+    # When set and no Super Admin exists, creates user "superadmin" at startup.
+    super-admin-password: ${POS_BOOTSTRAP_ADMIN_PASSWORD:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
