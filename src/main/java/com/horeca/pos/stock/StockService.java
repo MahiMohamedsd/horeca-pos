@@ -46,6 +46,15 @@ public class StockService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void consume(UUID restaurantId, Map<UUID, BigDecimal> needs, Ref ref, UUID actorId) {
+        consume(restaurantId, needs, MovementKind.CONSUMPTION, ref, actorId);
+    }
+
+    /**
+     * Same as {@link #consume(UUID, Map, Ref, UUID)} with another movement kind, for
+     * ingredients used up by a sub-recipe production (STK-08).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void consume(UUID restaurantId, Map<UUID, BigDecimal> needs, MovementKind kind, Ref ref, UUID actorId) {
         Map<UUID, BigDecimal> tracked = automaticOnly(restaurantId, needs);
         List<Shortage> shortages = new ArrayList<>();
         for (var e : new TreeMap<>(tracked).entrySet()) {
@@ -64,7 +73,7 @@ public class StockService {
                 "Not enough stock: " + String.join(", ", shortages.stream().map(Shortage::ingredient).toList()),
                 Map.of("shortages", shortages));
         }
-        tracked.forEach((id, q) -> journal(restaurantId, id, q.negate(), MovementKind.CONSUMPTION, ref, null, actorId));
+        tracked.forEach((id, q) -> journal(restaurantId, id, q.negate(), kind, ref, null, actorId));
     }
 
     /**

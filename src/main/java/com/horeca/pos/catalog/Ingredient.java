@@ -51,4 +51,16 @@ public class Ingredient {
     private BigDecimal lowThreshold;
 
     private boolean active = true;
+
+    /** For manually tracked ingredients: how often they should be checked (STK-05). */
+    public enum CheckFrequency { DAILY, WEEKLY }
+
+    /** What a manual check records: a quantity, a state, or both (STK-05). */
+    public enum CheckMode { QUANTITY, STATE, BOTH }
+
+    @Enumerated(EnumType.STRING)
+    private CheckFrequency checkFrequency;
+
+    @Enumerated(EnumType.STRING)
+    private CheckMode checkMode;
 }

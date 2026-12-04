@@ -30,12 +30,39 @@ public class CommercialController {
     public record PartnerView(UUID id, String name, String code, Rate.Kind commissionKind, BigDecimal commissionValue,
                               boolean active) {}
 
+    public record PayoutRequest(@jakarta.validation.constraints.NotNull UUID partnerId, LocalDate receivedOn,
+                                @jakarta.validation.constraints.NotNull @DecimalMin(value = "0", inclusive = false) BigDecimal amount,
+                                @Size(max = 80) String reference, LocalDate periodFrom, LocalDate periodTo,
+                                @Size(max = 300) String note) {}
+
     private final AccessGuard guard;
     private final CommercialService service;
+    private final PartnerAccounts accounts;
 
-    public CommercialController(AccessGuard guard, CommercialService service) {
+    public CommercialController(AccessGuard guard, CommercialService service, PartnerAccounts accounts) {
         this.guard = guard;
         this.service = service;
+        this.accounts = accounts;
+    }
+
+    // ---- partner payouts and statements (PLT-03..05), manager only
+
+    @PostMapping("/partner-payouts")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PartnerAccounts.Payout recordPayout(@Valid @RequestBody PayoutRequest r) {
+        return accounts.recordPayout(guard.restaurant(Permission.BACK_OFFICE, PaymentController.PARTNERS),
+            new PartnerAccounts.PayoutData(r.partnerId(), r.receivedOn(), r.amount(), r.reference(), r.periodFrom(),
+                r.periodTo(), r.note()));
+    }
+
+    @GetMapping("/partner-payouts")
+    public List<PartnerAccounts.Payout> payouts(@RequestParam(required = false) UUID partnerId) {
+        return accounts.payouts(guard.restaurant(Permission.BACK_OFFICE, PaymentController.PARTNERS), partnerId);
+    }
+
+    @GetMapping("/partner-statements")
+    public List<PartnerAccounts.Statement> statements(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        return accounts.statements(guard.restaurantAny(Permission.BACK_OFFICE, Permission.REPORTS_VIEW), from, to);
     }
 
     @GetMapping("/promo-codes")
