@@ -7,6 +7,7 @@ import com.horeca.pos.common.ErrorCode;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -31,10 +32,12 @@ public class StockService {
 
     private final JdbcClient jdbc;
     private final CatalogRepositories.Ingredients ingredients;
+    private final ApplicationEventPublisher events;
 
-    public StockService(JdbcClient jdbc, CatalogRepositories.Ingredients ingredients) {
+    public StockService(JdbcClient jdbc, CatalogRepositories.Ingredients ingredients, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.ingredients = ingredients;
+        this.events = events;
     }
 
     /**
@@ -68,12 +71,33 @@ public class StockService {
             }
         }
         if (!shortages.isEmpty()) {
+            // Warn the manager first (NOT-01): the notification is saved in its own transaction.
+            shortages.forEach(sh -> events.publishEvent(new StockEvents.ShortageRefused(restaurantId, sh.ingredientId(),
+                sh.ingredient(), sh.needed(), sh.available())));
             // The exception rolls back the deductions already made in this transaction.
             throw new ApiException(ErrorCode.STOCK_INSUFFICIENT,
                 "Not enough stock: " + String.join(", ", shortages.stream().map(Shortage::ingredient).toList()),
                 Map.of("shortages", shortages));
         }
         tracked.forEach((id, q) -> journal(restaurantId, id, q.negate(), kind, ref, null, actorId));
+        tracked.keySet().forEach(id -> checkThreshold(restaurantId, id, tracked.get(id)));
+    }
+
+    /**
+     * Announces an ingredient that this deduction brought to or below its alert threshold
+     * (STK-06). Only the crossing is announced, not every later sale under the threshold.
+     */
+    private void checkThreshold(UUID restaurantId, UUID ingredientId, BigDecimal deducted) {
+        Ingredient ing = ingredients.findById(ingredientId).orElse(null);
+        if (ing == null || ing.getLowThreshold() == null) {
+            return;
+        }
+        BigDecimal now = level(ingredientId);
+        boolean wasAbove = now.add(deducted).compareTo(ing.getLowThreshold()) > 0;
+        if (wasAbove && now.compareTo(ing.getLowThreshold()) <= 0) {
+            events.publishEvent(new StockEvents.LowStock(restaurantId, ingredientId, ing.getName(), now,
+                ing.getLowThreshold(), ing.getBaseUnit().name()));
+        }
     }
 
     /**
