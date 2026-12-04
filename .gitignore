@@ -4,3 +4,7 @@ target/
 .vscode/
 .env
 *.log
+web/node_modules/
+web/dist/
+# Built from web/ by "npm run build" (or mvn -Pweb package); not versioned.
+src/main/resources/static/

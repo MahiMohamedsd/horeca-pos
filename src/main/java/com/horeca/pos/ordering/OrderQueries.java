@@ -6,6 +6,7 @@ import com.horeca.pos.identity.Actor;
 import com.horeca.pos.identity.AppUser;
 import com.horeca.pos.identity.AppUserRepository;
 import com.horeca.pos.space.DiningTable;
+import com.horeca.pos.space.RoomRepository;
 import com.horeca.pos.space.TableRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -37,7 +38,7 @@ public class OrderQueries {
         PAID
     }
 
-    public record TableStatus(UUID tableId, UUID roomId, String number, int capacity, TableState state,
+    public record TableStatus(UUID tableId, UUID roomId, String room, String number, int capacity, TableState state,
                               UUID billId, Long billNumber, BigDecimal total, BigDecimal balance,
                               String server, Instant openedAt) {}
 
@@ -67,17 +68,20 @@ public class OrderQueries {
     private final OrderingRepositories.Lines lines;
     private final OrderingRepositories.LineOptions lineOptions;
     private final TableRepository tables;
+    private final RoomRepository rooms;
     private final AppUserRepository users;
 
     public OrderQueries(OrderingRepositories.Sessions sessions, OrderingRepositories.Bills bills,
                         OrderingRepositories.Orders orders, OrderingRepositories.Lines lines,
-                        OrderingRepositories.LineOptions lineOptions, TableRepository tables, AppUserRepository users) {
+                        OrderingRepositories.LineOptions lineOptions, TableRepository tables, RoomRepository rooms,
+                        AppUserRepository users) {
         this.sessions = sessions;
         this.bills = bills;
         this.orders = orders;
         this.lines = lines;
         this.lineOptions = lineOptions;
         this.tables = tables;
+        this.rooms = rooms;
         this.users = users;
     }
 
@@ -96,6 +100,9 @@ public class OrderQueries {
                 billBySession.values().stream().map(Bill::getId).toList()).stream()
             .collect(Collectors.groupingBy(OrderLine::getBillId));
         Map<UUID, String> names = userNames(rid);
+        // Room names let the server app group tables the way the room is laid out.
+        Map<UUID, String> roomNames = new HashMap<>();
+        rooms.findByRestaurantIdOrderBySortAscNameAsc(rid).forEach(r -> roomNames.put(r.getId(), r.getName()));
 
         List<TableStatus> result = new ArrayList<>();
         for (DiningTable t : tables.findByRestaurantIdOrderByNumberAsc(rid)) {
@@ -105,13 +112,13 @@ public class OrderQueries {
             TableSession s = openByTable.get(t.getId());
             Bill b = s == null ? null : billBySession.get(s.getId());
             if (b == null) {
-                result.add(new TableStatus(t.getId(), t.getRoomId(), t.getNumber(), t.getCapacity(), TableState.FREE,
+                result.add(new TableStatus(t.getId(), t.getRoomId(), roomNames.get(t.getRoomId()), t.getNumber(), t.getCapacity(), TableState.FREE,
                     null, null, null, null, null, null));
                 continue;
             }
             BillMath.Totals totals = BillMath.totals(b, linesByBill.getOrDefault(b.getId(), List.of()));
             TableState state = b.getSettledAt() != null ? TableState.PAID : TableState.OCCUPIED;
-            result.add(new TableStatus(t.getId(), t.getRoomId(), t.getNumber(), t.getCapacity(), state,
+            result.add(new TableStatus(t.getId(), t.getRoomId(), roomNames.get(t.getRoomId()), t.getNumber(), t.getCapacity(), state,
                 b.getId(), b.getNumber(), totals.net(), totals.balance(), names.get(s.getOpenedBy()), s.getOpenedAt()));
         }
         return result;

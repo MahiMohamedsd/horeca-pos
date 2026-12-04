@@ -1,0 +1,152 @@
+/**
+ * The till's cash register (CAI-01 to CAI-07): open with a count, cash in/out with a reason,
+ * close with a full recount. The closing report shows the expected and counted totals and
+ * the gap, per note and coin.
+ */
+import { useState } from 'react';
+import { CashCounter } from '../../components/CashCounter';
+import { Dialog, Field, Money, useAction } from '../../components/ui';
+import { useI18n } from '../../i18n';
+import { api } from '../../lib/api';
+import { countTotal } from '../../lib/money';
+
+export interface RegisterSession {
+  id: string;
+  cashierId: string;
+  status: 'OPEN' | 'CLOSED';
+  openedAt: string;
+  openingTotal: number;
+  drawerTotal: number;
+  drawer: Record<string, number>;
+}
+
+interface Report {
+  cashier: string;
+  openingTotal: number;
+  payments: { method: string; amount: number; count: number }[];
+  cashIn: number;
+  cashOut: number;
+  refunds: number;
+  expectedTotal: number;
+  countedTotal: number;
+  difference: number;
+  denominations: { value: string; expected: number; counted: number | null; difference: number | null }[];
+}
+
+export function OpenRegister({ onClose, onDone }: { onClose(): void; onDone(): void }) {
+  const { t } = useI18n();
+  const { busy, run } = useAction();
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  return (
+    <Dialog title={t('register.open')} onClose={onClose} wide footer={
+      <>
+        <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
+        <button className="btn primary" disabled={busy} onClick={async () => {
+          if (await run(() => api('POST', '/api/register/open', { counts }), t('register.opened'))) onDone();
+        }}>{t('register.openWith', { amount: countTotal(counts).toString() })}</button>
+      </>
+    }>
+      <p className="muted" style={{ marginTop: 0 }}>{t('register.openHint')}</p>
+      <CashCounter counts={counts} onChange={setCounts} typed />
+    </Dialog>
+  );
+}
+
+export function MoveCash({ direction, onClose, onDone }: { direction: 'in' | 'out'; onClose(): void; onDone(): void }) {
+  const { t } = useI18n();
+  const { busy, run } = useAction();
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [reason, setReason] = useState('');
+  return (
+    <Dialog title={t(direction === 'in' ? 'register.cashIn' : 'register.cashOut')} onClose={onClose} wide footer={
+      <>
+        <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
+        <button className="btn primary" disabled={busy || !reason.trim() || countTotal(counts) === 0} onClick={async () => {
+          if (await run(() => api('POST', `/api/register/cash-${direction}`, { counts, reason: reason.trim() }), t('common.saved'))) onDone();
+        }}>{t('common.confirm')}</button>
+      </>
+    }>
+      <div className="stack">
+        <CashCounter counts={counts} onChange={setCounts} typed />
+        <Field label={t('common.reason')}><input className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      </div>
+    </Dialog>
+  );
+}
+
+export function CloseRegister({ onClose, onDone }: { onClose(): void; onDone(): void }) {
+  const { t } = useI18n();
+  const { busy, run } = useAction();
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [note, setNote] = useState('');
+  const [report, setReport] = useState<Report | null>(null);
+
+  if (report) {
+    return (
+      <Dialog title={t('register.report')} onClose={onDone} wide footer={
+        <><button className="btn" onClick={() => window.print()}>{t('common.print')}</button><button className="btn primary" onClick={onDone}>{t('common.done')}</button></>
+      }>
+        <div className="stack">
+          <div className="kpis">
+            <Kpi label={t('register.expected')} value={report.expectedTotal} />
+            <Kpi label={t('register.countedTotal')} value={report.countedTotal} />
+            <Kpi label={t('register.gap')} value={report.difference} tone={report.difference === 0 ? 'ok' : 'bad'} />
+          </div>
+          <div className="table-wrap">
+            <table className="data">
+              <thead><tr><th>{t('register.method')}</th><th className="n">{t('register.count')}</th><th className="n">{t('register.amount')}</th></tr></thead>
+              <tbody>
+                {report.payments.map((p) => (
+                  <tr key={p.method}><td>{t(`method.${p.method}`)}</td><td className="n">{p.count}</td><td className="n"><Money value={p.amount} /></td></tr>
+                ))}
+                <tr><td>{t('register.cashInTotal')}</td><td /><td className="n"><Money value={report.cashIn} /></td></tr>
+                <tr><td>{t('register.cashOutTotal')}</td><td /><td className="n"><Money value={report.cashOut} /></td></tr>
+                <tr><td>{t('register.refunds')}</td><td /><td className="n"><Money value={report.refunds} /></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="table-wrap">
+            <table className="data">
+              <thead><tr><th>{t('register.denomination')}</th><th className="n">{t('register.expected')}</th><th className="n">{t('register.countedTotal')}</th><th className="n">{t('register.gap')}</th></tr></thead>
+              <tbody>
+                {report.denominations.map((d) => (
+                  <tr key={d.value}><td className="num">{d.value}</td><td className="n">{d.expected}</td><td className="n">{d.counted ?? ''}</td>
+                    <td className={`n${d.difference ? ' ' : ''}`} style={{ color: d.difference ? 'var(--bad)' : undefined }}>{d.difference ?? ''}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog title={t('register.close')} onClose={onClose} wide footer={
+      <>
+        <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
+        <button className="btn primary" disabled={busy} onClick={async () => {
+          const r = await run(() => api<Report>('POST', '/api/register/close', { counts, note: note.trim() || null }));
+          if (r) setReport(r);
+        }}>{t('register.closeConfirm')}</button>
+      </>
+    }>
+      <div className="stack">
+        <p className="muted" style={{ margin: 0 }}>{t('register.closeHint')}</p>
+        <CashCounter counts={counts} onChange={setCounts} typed />
+        <Field label={t('register.note')}><input className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      </div>
+    </Dialog>
+  );
+}
+
+export function Kpi({ label, value, tone, plain }: { label: string; value: number | string | null; tone?: 'ok' | 'bad'; plain?: boolean }) {
+  return (
+    <div className="kpi">
+      <div className="label">{label}</div>
+      <div className="value" style={{ color: tone === 'bad' ? 'var(--bad)' : tone === 'ok' ? 'var(--ok)' : undefined }}>
+        {plain ? <span className="num">{value}</span> : <Money value={value} />}
+      </div>
+    </div>
+  );
+}

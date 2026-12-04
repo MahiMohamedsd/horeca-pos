@@ -342,7 +342,6 @@ public class ReportService {
         notes.add("noteResult");
         if (unknown > 0) {
             notes.add("noteUnknownCost");
-            indicators.add(List.of(c.l("unknownCostLines"), unknown));
         }
 
         BigDecimal cashIn = scalar("""
@@ -360,10 +359,15 @@ public class ReportService {
             List.of(c.l("netCashFlow"), Money.of(cashIn.add(payouts).subtract(refunds).subtract(purchases).subtract(expenses))),
             List.of(c.l("platformReceivable"), receivable));
 
-        // Indicator values mix money and counts: the value column is typed per row by the renderer.
-        return List.of(
+        List<Table> tables = new ArrayList<>(List.of(
             new Table(c.l("indicators"), cols(c, "indicator:TEXT", "amount:MONEY"), indicators, null),
-            new Table(c.l("cashFlow"), cols(c, "indicator:TEXT", "amount:MONEY"), flow, null));
+            new Table(c.l("cashFlow"), cols(c, "indicator:TEXT", "amount:MONEY"), flow, null)));
+        if (unknown > 0) {
+            // A count, not an amount: its own table keeps every column of one type.
+            tables.add(new Table(c.l("unknownCostLines"), cols(c, "indicator:TEXT", "count:INTEGER"),
+                List.of(List.of(c.l("unknownCostLines"), unknown)), null));
+        }
+        return tables;
     }
 
     // ------------------------------------------------------------------ helpers
