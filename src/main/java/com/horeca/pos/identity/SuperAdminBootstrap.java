@@ -7,9 +7,14 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-/** First start: creates the "superadmin" account if none exists and a password is configured. */
+/**
+ * First start of a new installation: creates the {@code superadmin} account when no Super
+ * Admin exists yet and {@code POS_BOOTSTRAP_ADMIN_PASSWORD} is set. Does nothing otherwise,
+ * so the variable can be removed after the first start.
+ */
 @Component
 public class SuperAdminBootstrap implements ApplicationRunner {
+
     private static final Logger log = LoggerFactory.getLogger(SuperAdminBootstrap.class);
 
     private final AppUserRepository users;

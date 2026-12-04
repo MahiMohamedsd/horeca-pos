@@ -71,7 +71,7 @@ abstract class ApiTestBase {
             "name", name, "address", "Alger", "phone", "0550000000",
             "managerUsername", manager, "managerFullName", "Manager " + name, "managerPassword", "manager-pass"));
         if (r.status() != 201) throw new AssertionError(r.toString());
-        return new String[] {r.str("restaurantId"), login(manager, "manager-pass")};
+        return new String[] {r.str("id"), login(manager, "manager-pass")};
     }
 
     String issueCode(String restaurantId) throws Exception {

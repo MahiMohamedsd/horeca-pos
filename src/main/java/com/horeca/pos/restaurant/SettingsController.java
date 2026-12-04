@@ -1,83 +1,62 @@
 package com.horeca.pos.restaurant;
 
-import com.horeca.pos.audit.AuditService;
-import com.horeca.pos.common.ApiException;
-import com.horeca.pos.common.ErrorCode;
-import com.horeca.pos.identity.*;
+import com.horeca.pos.identity.AccessGuard;
+import com.horeca.pos.identity.Permission;
 import com.horeca.pos.platform.Restaurant;
-import com.horeca.pos.platform.RestaurantRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import java.util.*;
-import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
 
-/** Restaurant profile, branding and regional settings (FR-ADM-01, 02), cashier role (FR-ADM-04). */
+/** The restaurant as seen by its own staff, and its settings. */
 @RestController
-@RequestMapping("/api")
+@RequestMapping("/api/restaurant")
 public class SettingsController {
-    private static final Set<String> METHODS = Set.of("CASH", "CARD", "QR");
 
     public record Settings(@NotBlank @Size(max = 120) String name, @Size(max = 300) String address,
                            @Size(max = 40) String phone, @Size(max = 500) String logoUrl,
                            @Pattern(regexp = "#[0-9a-fA-F]{6}") String primaryColor,
                            @NotNull @Pattern(regexp = "fr|en|ar") String defaultLanguage,
                            @NotEmpty List<String> paymentMethods, @Size(max = 500) String receiptFooter) {}
+
     public record SettingsView(String name, String address, String phone, String logoUrl, String primaryColor,
                                String defaultLanguage, String currency, List<String> paymentMethods,
                                String receiptFooter) {}
-    public record CashierRole(@NotNull Boolean canCash) {}
+
+    public record MyRestaurant(UUID id, String name, Restaurant.Status status, String licenceStatus,
+                               LocalDate licenceValidUntil, List<String> features, SettingsView settings) {}
 
     private final AccessGuard guard;
-    private final RestaurantRepository restaurants;
-    private final AppUserRepository users;
-    private final AuditService audit;
+    private final SettingsService settings;
 
-    public SettingsController(AccessGuard guard, RestaurantRepository restaurants, AppUserRepository users,
-                              AuditService audit) {
+    public SettingsController(AccessGuard guard, SettingsService settings) {
         this.guard = guard;
-        this.restaurants = restaurants;
-        this.users = users;
-        this.audit = audit;
+        this.settings = settings;
     }
 
-    /** Every staff member reads it: the apps need the logo, colours, language and payment methods. */
-    @GetMapping("/restaurant/settings")
-    @Transactional(readOnly = true)
+    /** Restaurant, licence state, active options and settings: what every app loads first. */
+    @GetMapping
+    public MyRestaurant mine() {
+        SettingsService.Summary s = settings.summary(guard.restaurant(Permission.RESTAURANT_VIEW));
+        Restaurant r = s.restaurant();
+        return new MyRestaurant(r.getId(), r.getName(), r.getStatus(), s.licence().getStatus().name(),
+            s.licence().getValidUntil(), s.activeFeatures(), view(r));
+    }
+
+    @GetMapping("/settings")
     public SettingsView get() {
-        Actor me = guard.restaurant(Permission.RESTAURANT_VIEW);
-        return view(restaurants.findById(me.restaurantId()).orElseThrow());
+        return view(settings.summary(guard.restaurant(Permission.RESTAURANT_VIEW)).restaurant());
     }
 
-    @PutMapping("/restaurant/settings")
-    @Transactional
+    @PutMapping("/settings")
     public SettingsView put(@Valid @RequestBody Settings req) {
-        Actor me = guard.restaurant(Permission.SETUP_MANAGE);
-        List<String> methods = req.paymentMethods().stream().map(String::toUpperCase).distinct().toList();
-        if (!METHODS.containsAll(methods)) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Payment methods are CASH, CARD and QR");
-        }
-        Restaurant r = restaurants.findById(me.restaurantId()).orElseThrow();
-        r.updateProfile(req.name().trim(), req.address(), req.phone(), req.logoUrl(), req.primaryColor(),
-            req.defaultLanguage(), String.join(",", methods), req.receiptFooter());
-        audit.ok(me.restaurantId(), "SETTINGS_UPDATE", "restaurant", r.getId(), null);
-        return view(r);
+        return view(settings.update(guard.restaurant(Permission.SETUP_MANAGE), req.name(), req.address(), req.phone(),
+            req.logoUrl(), req.primaryColor(), req.defaultLanguage(), req.paymentMethods(), req.receiptFooter()));
     }
 
-    @PutMapping("/users/{id}/cashier")
-    @Transactional
-    public Map<String, Object> cashier(@PathVariable UUID id, @Valid @RequestBody CashierRole req) {
-        Actor me = guard.restaurant(Permission.USERS_MANAGE);
-        AppUser u = users.findByIdAndRestaurantId(id, me.restaurantId()).orElseThrow(ApiException::notFound);
-        if (u.getRole() != Role.MANAGER) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Only a manager account can add the cashier role");
-        }
-        u.setCanCash(req.canCash());
-        audit.ok(me.restaurantId(), "USER_CASHIER_ROLE", "user", u.getId(), String.valueOf(req.canCash()));
-        return Map.of("id", u.getId(), "canCash", u.isCanCash());
-    }
-
-    private static SettingsView view(Restaurant r) {
+    static SettingsView view(Restaurant r) {
         return new SettingsView(r.getName(), r.getAddress(), r.getPhone(), r.getLogoUrl(), r.getPrimaryColor(),
             r.getDefaultLanguage(), r.getCurrency(), List.of(r.getPaymentMethods().split(",")), r.getReceiptFooter());
     }

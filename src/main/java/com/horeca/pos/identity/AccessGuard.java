@@ -4,8 +4,6 @@ import com.horeca.pos.common.ApiException;
 import com.horeca.pos.common.ErrorCode;
 import com.horeca.pos.licensing.LicenceRepository;
 import com.horeca.pos.licensing.SubscriptionRepository;
-import com.horeca.pos.licensing.Licence;
-import com.horeca.pos.licensing.Subscription;
 import com.horeca.pos.platform.Restaurant;
 import com.horeca.pos.platform.RestaurantRepository;
 import java.time.LocalDate;
@@ -15,16 +13,21 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.stereotype.Component;
 
 /**
- * The backend rights check, in the order the CDC fixes:
- * 1. who you are and which restaurant you belong to (tenant),
- * 2. the restaurant and its base licence are active,
- * 3. the optional feature is subscribed, when the operation needs one,
- * 4. your role has the permission.
- * The state is read from the database on every call, so a suspension applies at once,
- * not when the token expires.
+ * The backend rights check. Every protected operation calls one of its methods first, and
+ * the checks run in the order fixed by the CDC:
+ * <ol>
+ *   <li><b>tenant</b>: who the caller is and which restaurant they belong to;</li>
+ *   <li><b>licence</b>: the restaurant and its base licence are active and not expired;</li>
+ *   <li><b>feature</b>: the optional feature is subscribed, when the operation needs one;</li>
+ *   <li><b>role</b>: the caller's role holds the permission.</li>
+ * </ol>
+ * The account, restaurant, licence and subscription are read from the database on every
+ * call, so a suspension or a deactivated account applies immediately, not when the token
+ * expires (AT-18, AT-19).
  */
 @Component
 public class AccessGuard {
+
     private final AppUserRepository users;
     private final RestaurantRepository restaurants;
     private final LicenceRepository licences;
@@ -38,6 +41,7 @@ public class AccessGuard {
         this.subscriptions = subscriptions;
     }
 
+    /** The signed-in account, refused if missing or deactivated. */
     public AppUser currentUser() {
         if (!(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken t)) {
             throw new ApiException(ErrorCode.UNAUTHENTICATED, "Not signed in");
@@ -47,21 +51,24 @@ public class AccessGuard {
             .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED, "Account disabled"));
     }
 
-    /** Evolvit IT operations. */
+    /** Checks an Evolvit IT platform operation. */
     public Actor platform(Permission permission) {
         AppUser u = currentUser();
-        if (!u.getRole().isPlatform() || !permission.grantedTo(u.getRole())) {
+        if (!u.getRole().isPlatform() || !permission.grantedTo(u)) {
             throw new ApiException(ErrorCode.ACCESS_DENIED, "Not allowed");
         }
         return actor(u);
     }
 
-    /** Restaurant operation that needs an active licence. */
+    /** Checks a restaurant operation that needs an active licence. */
     public Actor restaurant(Permission permission) {
         return restaurant(permission, null);
     }
 
-    /** Restaurant operation that needs an active licence and, if given, an optional feature. */
+    /**
+     * Checks a restaurant operation that needs an active licence and, when {@code feature}
+     * is not null, an active subscription to that optional feature.
+     */
     public Actor restaurant(Permission permission, String feature) {
         AppUser u = tenantUser();
         LocalDate today = LocalDate.now();
@@ -71,28 +78,33 @@ public class AccessGuard {
         if (!licensed) {
             throw new ApiException(ErrorCode.LICENSE_INVALID, "Licence not active for this restaurant");
         }
-        if (feature != null && !subscriptions.findByRestaurantIdAndFeatureCode(r.getId(), feature)
-                .map(s -> s.isUsableOn(today)).orElse(false)) {
+        if (feature != null && !isFeatureActive(r.getId(), feature, today)) {
             throw new ApiException(ErrorCode.FEATURE_UNAVAILABLE, "Feature not included: " + feature);
         }
-        return requireRole(u, permission);
+        return requirePermission(u, permission);
     }
 
-    /** Restaurant operation allowed before the licence is active (activation itself). */
+    /** Checks a restaurant operation allowed before the licence is active: the activation itself. */
     public Actor restaurantWithoutLicence(Permission permission) {
-        return requireRole(tenantUser(), permission);
+        return requirePermission(tenantUser(), permission);
+    }
+
+    /** Whether a restaurant currently has an optional feature; used to adapt behaviour, not to refuse. */
+    public boolean isFeatureActive(UUID restaurantId, String feature, LocalDate day) {
+        return subscriptions.findByRestaurantIdAndFeatureCode(restaurantId, feature)
+            .map(s -> s.isUsableOn(day)).orElse(false);
     }
 
     private AppUser tenantUser() {
         AppUser u = currentUser();
         if (u.getRole().isPlatform() || u.getRestaurantId() == null) {
-            // Evolvit IT staff do not act inside a restaurant (DEC-04 decides any support access).
+            // Evolvit IT staff do not act inside a restaurant; any support access is DEC-04.
             throw new ApiException(ErrorCode.ACCESS_DENIED, "Not allowed");
         }
         return u;
     }
 
-    private static Actor requireRole(AppUser u, Permission permission) {
+    private static Actor requirePermission(AppUser u, Permission permission) {
         if (!permission.grantedTo(u)) {
             throw new ApiException(ErrorCode.ACCESS_DENIED, "Not allowed");
         }
@@ -100,6 +112,6 @@ public class AccessGuard {
     }
 
     private static Actor actor(AppUser u) {
-        return new Actor(u.getId(), u.getUsername(), u.getRole(), u.getRestaurantId());
+        return new Actor(u.getId(), u.getUsername(), u.getRole(), u.isCanCash(), u.getRestaurantId());
     }
 }

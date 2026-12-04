@@ -4,23 +4,36 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-/** An optional feature for one restaurant, separate from the base licence. */
+/**
+ * One optional feature for one restaurant, independent of the base licence: turning it off
+ * never touches the licence or the restaurant's data (AT-16, AT-20).
+ */
 @Entity
 @Table(name = "subscription")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Subscription {
+
     public enum Status { ACTIVE, SUSPENDED, EXPIRED }
 
     @Id
     private UUID id;
+
     private UUID restaurantId;
+
     private String featureCode;
+
     @Enumerated(EnumType.STRING)
     private Status status;
-    private LocalDate endsOn;
-    private Instant updatedAt;
 
-    protected Subscription() {}
+    /** Last valid day, or null for no end date. */
+    private LocalDate endsOn;
+
+    private Instant updatedAt;
 
     public Subscription(UUID restaurantId, String featureCode) {
         this.id = UUID.randomUUID();
@@ -30,16 +43,12 @@ public class Subscription {
         this.updatedAt = Instant.now();
     }
 
+    /** Active and not past its end date on the given day. */
     public boolean isUsableOn(LocalDate day) {
         return status == Status.ACTIVE && (endsOn == null || !day.isAfter(endsOn));
     }
 
-    public UUID getId() { return id; }
-    public UUID getRestaurantId() { return restaurantId; }
-    public String getFeatureCode() { return featureCode; }
-    public Status getStatus() { return status; }
-    public LocalDate getEndsOn() { return endsOn; }
-
+    /** Sets the status and end date together (activation, suspension, renewal). */
     public void change(Status status, LocalDate endsOn) {
         this.status = status;
         this.endsOn = endsOn;

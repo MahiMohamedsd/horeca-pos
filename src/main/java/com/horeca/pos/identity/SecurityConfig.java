@@ -18,20 +18,32 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
+/**
+ * HTTP security: stateless bearer tokens (HS256 JWT) for staff, and a handful of public
+ * endpoints (login, health, the customer QR page API and the print bridge, which carry their
+ * own secret tokens).
+ *
+ * <p>Authentication only proves who the caller is. What they may do is decided per operation
+ * by {@link AccessGuard}, which reads the current state from the database.
+ */
 @Configuration
 public class SecurityConfig {
 
     @Bean
     SecurityFilterChain api(HttpSecurity http) throws Exception {
-        http.csrf(c -> c.disable())
+        http.csrf(c -> c.disable()) // bearer tokens, no cookies: CSRF does not apply
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/api/auth/login", "/actuator/health").permitAll()
-                .anyRequest().authenticated())
+                .requestMatchers("/api/public/**").permitAll()
+                .requestMatchers("/api/bridge/**").permitAll()
+                .requestMatchers("/api/**").authenticated()
+                .anyRequest().permitAll())
             .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()));
         return http.build();
     }
 
+    /** The token signing key. Start-up fails if it is missing or too short. */
     @Bean
     SecretKey jwtKey(PosProperties props) {
         String secret = props.jwt() == null ? null : props.jwt().secret();
@@ -51,6 +63,7 @@ public class SecurityConfig {
         return new NimbusJwtEncoder(new ImmutableSecret<>(key));
     }
 
+    /** Hashes passwords and PINs; the stored value names its algorithm, so it can evolve. */
     @Bean
     PasswordEncoder passwordEncoder() {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();

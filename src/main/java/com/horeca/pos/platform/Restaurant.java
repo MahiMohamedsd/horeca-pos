@@ -3,29 +3,56 @@ package com.horeca.pos.platform;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
-/** A tenant. Everything a restaurant owns points back here. */
+/** A restaurant, i.e. a tenant, with its profile and regional settings (FR-ADM-01, FR-ADM-02). */
 @Entity
 @Table(name = "restaurant")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Restaurant {
-    public enum Status { PENDING_ACTIVATION, ACTIVE, SUSPENDED }
+
+    /** Lifecycle of a restaurant on the platform. */
+    public enum Status {
+        /** Created by Evolvit IT; waiting for the manager to enter the activation code. */
+        PENDING_ACTIVATION,
+        ACTIVE,
+        /** Suspended by Evolvit IT: staff can sign in but every operation is refused. Data is kept. */
+        SUSPENDED
+    }
 
     @Id
     private UUID id;
+
     private String name;
     private String address;
     private String phone;
+
+    @Setter
     @Enumerated(EnumType.STRING)
     private Status status;
-    private Instant createdAt;
-    private String logoUrl;
-    private String primaryColor;
-    private String defaultLanguage = "fr";
-    private String currency = "DZD";
-    private String paymentMethods = "CASH";
-    private String receiptFooter;
 
-    protected Restaurant() {}
+    private Instant createdAt;
+
+    /** Logo shown on the apps and receipts. */
+    private String logoUrl;
+
+    /** Brand colour, {@code #RRGGBB}. */
+    private String primaryColor;
+
+    /** {@code fr}, {@code en} or {@code ar} (right to left). */
+    private String defaultLanguage;
+
+    /** Always DZD in V1. */
+    private String currency;
+
+    /** Comma-separated subset of CASH, CARD, QR. */
+    private String paymentMethods;
+
+    private String receiptFooter;
 
     public Restaurant(String name, String address, String phone) {
         this.id = UUID.randomUUID();
@@ -34,22 +61,12 @@ public class Restaurant {
         this.phone = phone;
         this.status = Status.PENDING_ACTIVATION;
         this.createdAt = Instant.now();
+        this.defaultLanguage = "fr";
+        this.currency = "DZD";
+        this.paymentMethods = "CASH";
     }
 
-    public UUID getId() { return id; }
-    public String getName() { return name; }
-    public String getAddress() { return address; }
-    public String getPhone() { return phone; }
-    public Status getStatus() { return status; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setStatus(Status status) { this.status = status; }
-    public String getLogoUrl() { return logoUrl; }
-    public String getPrimaryColor() { return primaryColor; }
-    public String getDefaultLanguage() { return defaultLanguage; }
-    public String getCurrency() { return currency; }
-    public String getPaymentMethods() { return paymentMethods; }
-    public String getReceiptFooter() { return receiptFooter; }
-
+    /** Replaces the editable profile in one step (the settings screen saves it whole). */
     public void updateProfile(String name, String address, String phone, String logoUrl, String primaryColor,
                               String defaultLanguage, String paymentMethods, String receiptFooter) {
         this.name = name;

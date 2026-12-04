@@ -4,23 +4,36 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
-/** The base licence: one per restaurant. Its length and pricing are still open (DEC-03). */
+/** The base licence of one restaurant. Without an active licence every operation is refused. */
 @Entity
 @Table(name = "licence")
+@Getter
+@Setter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Licence {
+
     public enum Status { NOT_ACTIVATED, ACTIVE, SUSPENDED }
 
     @Id
     private UUID id;
+
     private UUID restaurantId;
+
     @Enumerated(EnumType.STRING)
     private Status status;
-    private LocalDate validUntil;
-    private Instant activatedAt;
-    private Instant createdAt;
 
-    protected Licence() {}
+    /** Last valid day, or null for no end date. */
+    private LocalDate validUntil;
+
+    /** When the activation code was first entered. */
+    private Instant activatedAt;
+
+    private Instant createdAt;
 
     public Licence(UUID restaurantId) {
         this.id = UUID.randomUUID();
@@ -29,16 +42,8 @@ public class Licence {
         this.createdAt = Instant.now();
     }
 
+    /** Active and not past its end date on the given day. */
     public boolean isUsableOn(LocalDate day) {
         return status == Status.ACTIVE && (validUntil == null || !day.isAfter(validUntil));
     }
-
-    public UUID getId() { return id; }
-    public UUID getRestaurantId() { return restaurantId; }
-    public Status getStatus() { return status; }
-    public LocalDate getValidUntil() { return validUntil; }
-    public Instant getActivatedAt() { return activatedAt; }
-    public void setStatus(Status status) { this.status = status; }
-    public void setValidUntil(LocalDate validUntil) { this.validUntil = validUntil; }
-    public void setActivatedAt(Instant activatedAt) { this.activatedAt = activatedAt; }
 }

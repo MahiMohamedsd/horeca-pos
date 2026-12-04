@@ -3,25 +3,46 @@ package com.horeca.pos.audit;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
+/** One line of the audit journal. Immutable once written. */
 @Entity
 @Table(name = "audit_event")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AuditEvent {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    private Instant at;
-    private UUID restaurantId;
-    private UUID actorId;
-    private String actorRole;
-    private String action;
-    private String objectType;
-    private String objectId;
-    private String outcome;
-    private String reason;
-    private String details;
 
-    protected AuditEvent() {}
+    private Instant at;
+
+    /** Restaurant concerned; null for platform-wide or anonymous events. */
+    private UUID restaurantId;
+
+    /** Account that acted; null when anonymous (for example a failed login). */
+    private UUID actorId;
+
+    private String actorRole;
+
+    /** What happened, as a stable upper-case code such as {@code LICENCE_SUSPEND}. */
+    private String action;
+
+    private String objectType;
+
+    private String objectId;
+
+    /** {@code OK} or {@code REFUSED}. */
+    private String outcome;
+
+    /** Reason given by the person, when the operation asks for one. */
+    private String reason;
+
+    /** Extra facts recorded by the system (old and new value, refusal cause...). */
+    private String details;
 
     AuditEvent(UUID restaurantId, UUID actorId, String actorRole, String action, String objectType,
                String objectId, String outcome, String reason, String details) {
@@ -36,16 +57,4 @@ public class AuditEvent {
         this.reason = reason;
         this.details = details;
     }
-
-    public Long getId() { return id; }
-    public Instant getAt() { return at; }
-    public UUID getRestaurantId() { return restaurantId; }
-    public UUID getActorId() { return actorId; }
-    public String getActorRole() { return actorRole; }
-    public String getAction() { return action; }
-    public String getObjectType() { return objectType; }
-    public String getObjectId() { return objectId; }
-    public String getOutcome() { return outcome; }
-    public String getReason() { return reason; }
-    public String getDetails() { return details; }
 }

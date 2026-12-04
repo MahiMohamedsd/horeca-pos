@@ -12,8 +12,9 @@ public interface ActivationCodeRepository extends JpaRepository<ActivationCode, 
     Optional<ActivationCode> findByCodeHash(String codeHash);
 
     /**
-     * Single-use consumption in one statement. Two simultaneous attempts on the same code are
-     * serialised by the row lock; the second one finds status USED and changes nothing.
+     * Consumes a code in a single statement and returns 1 on success, 0 otherwise.
+     * Two simultaneous attempts on the same code are serialised by the row lock: the second
+     * re-reads the row, finds it USED and changes nothing (AT-17).
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
@@ -23,6 +24,7 @@ public interface ActivationCodeRepository extends JpaRepository<ActivationCode, 
     int consume(String hash, UUID restaurantId, UUID userId, Instant now,
                 ActivationCode.Status issued, ActivationCode.Status used);
 
+    /** Revokes every unused code of a restaurant, so only the newest one works. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update ActivationCode c set c.status = :revoked where c.restaurantId = :restaurantId and c.status = :issued")
     int revokeIssued(UUID restaurantId, ActivationCode.Status issued, ActivationCode.Status revoked);

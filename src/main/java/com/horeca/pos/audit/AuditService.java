@@ -8,28 +8,41 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Journal of sensitive operations (NFR-TRV-01): who, role, when, what, why.
- * Successful actions are written in the caller's transaction, so they vanish if it rolls back.
- * Refusals are written in their own transaction, so they survive the error that follows.
+ * Writes the audit journal.
+ *
+ * <p>Successful actions are written inside the caller's transaction ({@code MANDATORY}), so
+ * an action that rolls back leaves no "OK" line behind. Refusals are written in their own
+ * transaction ({@code REQUIRES_NEW}), so they survive the error that follows them.
  */
 @Service
 public class AuditService {
+
     private final AuditRepository repo;
 
     public AuditService(AuditRepository repo) {
         this.repo = repo;
     }
 
+    /** Records a successful sensitive action by the current user. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void ok(UUID restaurantId, String action, String objectType, Object objectId, String reason) {
         write(restaurantId, action, objectType, objectId, "OK", reason, null);
     }
 
+    /** Records a successful action with system-provided details (old and new values...). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void okWithDetails(UUID restaurantId, String action, String objectType, Object objectId,
+                              String reason, String details) {
+        write(restaurantId, action, objectType, objectId, "OK", reason, details);
+    }
+
+    /** Records a refused attempt by the current user. Committed even if the caller rolls back. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void refused(UUID restaurantId, String action, String objectType, Object objectId, String details) {
         write(restaurantId, action, objectType, objectId, "REFUSED", null, details);
     }
 
+    /** Records a refused attempt with no signed-in user (failed login). */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void refusedAnonymous(String action, String objectType, Object objectId, String details) {
         repo.save(new AuditEvent(null, null, null, action, objectType, str(objectId), "REFUSED", null, details));

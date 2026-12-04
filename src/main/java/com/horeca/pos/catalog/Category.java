@@ -2,15 +2,24 @@ package com.horeca.pos.catalog;
 
 import jakarta.persistence.*;
 import java.util.UUID;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+/** A menu category. Its printer decides where its items' tickets print (FR-CAT-04). */
 @Entity
 @Table(name = "category")
+@Getter
+@Setter
+@NoArgsConstructor
 public class Category {
-    @Id public UUID id = UUID.randomUUID();
-    public UUID restaurantId;
-    public String name;
-    public int sort;
-    /** Where this category's tickets print (FR-CAT-04). */
-    public UUID printerId;
-    public boolean active = true;
+    @Id
+    private UUID id = UUID.randomUUID();
+    private UUID restaurantId;
+    private String name;
+    /** Display order, ascending. */
+    private int sort;
+    /** Preparation printer (kitchen, bar...); null means no preparation ticket. */
+    private UUID printerId;
+    private boolean active = true;
 }

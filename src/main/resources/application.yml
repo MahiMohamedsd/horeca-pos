@@ -13,6 +13,8 @@ spring:
     enabled: true
 
 pos:
+  # Base URL of the customer QR page; printed into table QR codes.
+  public-url: ${POS_PUBLIC_URL:http://localhost:5173}
   jwt:
     # 32+ bytes. Must be set in every real environment.
     secret: ${POS_JWT_SECRET:}
