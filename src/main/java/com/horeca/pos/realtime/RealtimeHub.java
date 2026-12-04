@@ -1,6 +1,7 @@
 package com.horeca.pos.realtime;
 
 import com.horeca.pos.ordering.OrderingEvents;
+import com.horeca.pos.printing.PrintingEvents;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,7 +25,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class RealtimeHub {
 
     /** A change notice as sent on the wire. */
-    public record Notice(String type, UUID billId, UUID tableId, UUID orderId) {}
+    public record Notice(String type, UUID billId, UUID tableId, UUID orderId, UUID jobId) {}
 
     private static final Logger log = LoggerFactory.getLogger(RealtimeHub.class);
 
@@ -48,17 +49,23 @@ public class RealtimeHub {
 
     @TransactionalEventListener
     void on(OrderingEvents.BillChanged e) {
-        publish(e.restaurantId(), new Notice("bill", e.billId(), e.tableId(), null));
+        publish(e.restaurantId(), new Notice("bill", e.billId(), e.tableId(), null, null));
     }
 
     @TransactionalEventListener
     void on(OrderingEvents.OrderSubmitted e) {
-        publish(e.restaurantId(), new Notice("order", e.billId(), null, e.orderId()));
+        publish(e.restaurantId(), new Notice("order", e.billId(), null, e.orderId(), null));
     }
 
     @TransactionalEventListener
     void on(OrderingEvents.LineCancelled e) {
-        publish(e.restaurantId(), new Notice("cancel", e.billId(), null, e.orderId()));
+        publish(e.restaurantId(), new Notice("cancel", e.billId(), null, e.orderId(), null));
+    }
+
+    /** A ticket failed or may not have printed: the staff screens show an alert (FR-IMP-06). */
+    @TransactionalEventListener
+    void on(PrintingEvents.JobNeedsAttention e) {
+        publish(e.restaurantId(), new Notice("print", null, null, null, e.jobId()));
     }
 
     /** Sends a notice to every open stream of the restaurant. */
