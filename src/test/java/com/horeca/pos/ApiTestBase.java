@@ -28,6 +28,12 @@ abstract class ApiTestBase {
 
     String admin;
 
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> m(Object o) { return (Map<String, Object>) o; }
+    @SuppressWarnings("unchecked")
+    static List<Object> l(Object o) { return (List<Object>) o; }
+    static java.math.BigDecimal dec(Object o) { return new java.math.BigDecimal(String.valueOf(o)); }
+
     record Res(int status, Map<String, Object> body, List<Object> list) {
         String str(String key) { return body == null ? null : String.valueOf(body.get(key)); }
         String code() { return str("code"); }
@@ -86,6 +92,21 @@ abstract class ApiTestBase {
         Res a = call("POST", "/api/activation", r[1], Map.of("code", issueCode(r[0])));
         if (a.status() != 200) throw new AssertionError(a.toString());
         return r;
+    }
+
+    /** Subscribes a restaurant to an optional feature (STOCK, PURCHASES...). */
+    void subscribe(String restaurantId, String feature) throws Exception {
+        Res r = call("PUT", "/api/platform/restaurants/" + restaurantId + "/subscriptions/" + feature, admin,
+            Map.of("status", "ACTIVE"));
+        if (r.status() != 200) throw new AssertionError(r.toString());
+    }
+
+    /** Creates a staff account and returns its token. */
+    String staff(String managerToken, String username, String role) throws Exception {
+        Res r = call("POST", "/api/users", managerToken, Map.of("username", username, "fullName", username,
+            "password", "staff-pass-1", "role", role));
+        if (r.status() != 201) throw new AssertionError(r.toString());
+        return login(username, "staff-pass-1");
     }
 
     List<String> auditActions(String restaurantId) throws Exception {

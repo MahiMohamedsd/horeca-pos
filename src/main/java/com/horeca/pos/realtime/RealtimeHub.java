@@ -1,0 +1,97 @@
+package com.horeca.pos.realtime;
+
+import com.horeca.pos.ordering.OrderingEvents;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/**
+ * Keeps the open streams of each restaurant and pushes change notices to them.
+ *
+ * <p>Notices are sent only after the transaction that caused them commits
+ * ({@link TransactionalEventListener} defaults to AFTER_COMMIT), so a screen never reloads
+ * data that was rolled back. Delivery is best effort: a screen that missed a notice catches up
+ * on its next reload, and every stream reconnects automatically after a network cut.
+ */
+@Component
+public class RealtimeHub {
+
+    /** A change notice as sent on the wire. */
+    public record Notice(String type, UUID billId, UUID tableId, UUID orderId) {}
+
+    private static final Logger log = LoggerFactory.getLogger(RealtimeHub.class);
+
+    /** Streams are closed by the server after this long; the browser reconnects by itself. */
+    static final long STREAM_TIMEOUT_MS = 30L * 60 * 1000;
+
+    private final Map<UUID, List<SseEmitter>> streams = new ConcurrentHashMap<>();
+
+    /** Opens a stream for one restaurant. */
+    public SseEmitter open(UUID restaurantId) {
+        SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
+        List<SseEmitter> list = streams.computeIfAbsent(restaurantId, k -> new CopyOnWriteArrayList<>());
+        list.add(emitter);
+        Runnable remove = () -> list.remove(emitter);
+        emitter.onCompletion(remove);
+        emitter.onTimeout(remove);
+        emitter.onError(e -> remove.run());
+        send(restaurantId, emitter, "ready", Map.of());
+        return emitter;
+    }
+
+    @TransactionalEventListener
+    void on(OrderingEvents.BillChanged e) {
+        publish(e.restaurantId(), new Notice("bill", e.billId(), e.tableId(), null));
+    }
+
+    @TransactionalEventListener
+    void on(OrderingEvents.OrderSubmitted e) {
+        publish(e.restaurantId(), new Notice("order", e.billId(), null, e.orderId()));
+    }
+
+    @TransactionalEventListener
+    void on(OrderingEvents.LineCancelled e) {
+        publish(e.restaurantId(), new Notice("cancel", e.billId(), null, e.orderId()));
+    }
+
+    /** Sends a notice to every open stream of the restaurant. */
+    public void publish(UUID restaurantId, Notice notice) {
+        for (SseEmitter emitter : streams.getOrDefault(restaurantId, List.of())) {
+            send(restaurantId, emitter, notice.type(), notice);
+        }
+    }
+
+    /** A comment line every 25 s keeps proxies from closing idle streams and reveals dead ones. */
+    @Scheduled(fixedDelay = 25_000)
+    void heartbeat() {
+        streams.forEach((rid, list) -> list.forEach(emitter -> {
+            try {
+                emitter.send(SseEmitter.event().comment("ping"));
+            } catch (IOException | IllegalStateException gone) {
+                list.remove(emitter);
+            }
+        }));
+    }
+
+    /** Number of open streams of a restaurant (monitoring and tests). */
+    public int openStreams(UUID restaurantId) {
+        return streams.getOrDefault(restaurantId, List.of()).size();
+    }
+
+    private void send(UUID restaurantId, SseEmitter emitter, String name, Object data) {
+        try {
+            emitter.send(SseEmitter.event().name(name).data(data));
+        } catch (IOException | IllegalStateException gone) {
+            // The client went away; forget the stream rather than failing the business operation.
+            log.debug("Dropping a closed stream of restaurant {}", restaurantId);
+            streams.getOrDefault(restaurantId, new ArrayList<>()).remove(emitter);
+        }
+    }
+}

@@ -12,7 +12,10 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import jakarta.servlet.DispatcherType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
@@ -34,14 +37,35 @@ public class SecurityConfig {
         http.csrf(c -> c.disable()) // bearer tokens, no cookies: CSRF does not apply
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
+                // The second (async) dispatch of a live stream was already authorised on the first one.
+                .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                 .requestMatchers("/api/auth/login", "/actuator/health").permitAll()
                 .requestMatchers("/api/public/**").permitAll()
                 .requestMatchers("/api/bridge/**").permitAll()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll())
-            .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()));
+            .oauth2ResourceServer(o -> o
+                .bearerTokenResolver(tokenResolver())
+                .jwt(Customizer.withDefaults()));
         return http.build();
     }
+
+    /**
+     * Reads the token from the Authorization header everywhere, and also from the
+     * {@code access_token} query parameter on the live-update stream only: browsers cannot set
+     * headers on an EventSource. Limiting it to that path keeps tokens out of other URLs and logs.
+     */
+    static BearerTokenResolver tokenResolver() {
+        DefaultBearerTokenResolver headerOnly = new DefaultBearerTokenResolver();
+        DefaultBearerTokenResolver withQuery = new DefaultBearerTokenResolver();
+        withQuery.setAllowUriQueryParameter(true);
+        return request -> EVENTS_PATH.equals(request.getRequestURI())
+            ? withQuery.resolve(request)
+            : headerOnly.resolve(request);
+    }
+
+    /** Path of the live-update stream (see {@code realtime.RealtimeController}). */
+    public static final String EVENTS_PATH = "/api/events";
 
     /** The token signing key. Start-up fails if it is missing or too short. */
     @Bean

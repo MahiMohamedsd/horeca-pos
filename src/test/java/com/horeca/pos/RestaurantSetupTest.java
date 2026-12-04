@@ -14,11 +14,6 @@ import org.junit.jupiter.api.Test;
 /** Module 2: settings, spaces and tables, catalogue, recipes and costs (SRS B1 to B3). */
 class RestaurantSetupTest extends ApiTestBase {
 
-    @SuppressWarnings("unchecked")
-    static Map<String, Object> m(Object o) { return (Map<String, Object>) o; }
-    @SuppressWarnings("unchecked")
-    static List<Object> l(Object o) { return (List<Object>) o; }
-    static BigDecimal dec(Object o) { return new BigDecimal(String.valueOf(o)); }
 
     @Test
     void spacesTablesCapacitiesAndPermanentQr() throws Exception {

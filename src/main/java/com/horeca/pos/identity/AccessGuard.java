@@ -84,6 +84,30 @@ public class AccessGuard {
         return requirePermission(u, permission);
     }
 
+    /**
+     * Checks a restaurant operation open to holders of any of the given permissions, for
+     * example the bill screens, used both by servers and by whoever runs the till.
+     */
+    public Actor restaurantAny(Permission... permissions) {
+        Actor actor = null;
+        ApiException refusal = null;
+        for (Permission p : permissions) {
+            try {
+                actor = restaurant(p);
+                break;
+            } catch (ApiException e) {
+                if (e.code != ErrorCode.ACCESS_DENIED) {
+                    throw e; // licence or tenant problems are not hidden by the next permission
+                }
+                refusal = e;
+            }
+        }
+        if (actor == null) {
+            throw refusal != null ? refusal : new ApiException(ErrorCode.ACCESS_DENIED, "Not allowed");
+        }
+        return actor;
+    }
+
     /** Checks a restaurant operation allowed before the licence is active: the activation itself. */
     public Actor restaurantWithoutLicence(Permission permission) {
         return requirePermission(tenantUser(), permission);
