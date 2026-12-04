@@ -35,7 +35,10 @@ public class OrderLine {
     private String variantName;
     private int quantity;
     private int cancelledQty;
+    /** Units touched by a payment, even partly; they can no longer be cancelled. */
     private int paidQty;
+    /** Gross amount of this line covered by payments, confirmed or in progress. */
+    private BigDecimal paidAmount;
     /** Variant price plus option supplements, per unit. */
     private BigDecimal unitPrice;
     /** Material cost per unit at the time of sale; null when unknown. */
@@ -61,6 +64,7 @@ public class OrderLine {
         l.unitPrice = unitPrice;
         l.unitCost = unitCost;
         l.note = note;
+        l.paidAmount = BigDecimal.ZERO.setScale(2);
         return l;
     }
 
@@ -84,12 +88,36 @@ public class OrderLine {
         this.cancelledQty += qty;
     }
 
-    /** Marks units as paid (payment by items, or free-amount allocation). */
-    public void markPaid(int qty) {
-        if (qty > dueQty()) {
+    /** Gross amount still to be covered by a payment. */
+    public BigDecimal unpaidAmount() {
+        return activeAmount().subtract(paidAmount);
+    }
+
+    /**
+     * Covers {@code gross} more of this line with a payment. Every unit touched, even partly
+     * by a free amount, counts as paid so it cannot be cancelled or selected again.
+     */
+    public void allocate(BigDecimal gross) {
+        if (gross.compareTo(unpaidAmount()) > 0) {
             throw new IllegalStateException("Paying more than is due on line " + id);
         }
-        this.paidQty += qty;
+        this.paidAmount = paidAmount.add(gross);
+        recomputePaidQty();
+    }
+
+    /** Gives back an allocation of a failed electronic payment. */
+    public void release(BigDecimal gross) {
+        this.paidAmount = paidAmount.subtract(gross).max(BigDecimal.ZERO);
+        recomputePaidQty();
+    }
+
+    private void recomputePaidQty() {
+        if (unitPrice.signum() == 0) {
+            this.paidQty = 0;
+            return;
+        }
+        int touched = paidAmount.divide(unitPrice, 0, java.math.RoundingMode.CEILING).intValueExact();
+        this.paidQty = Math.min(touched, activeQty());
     }
 
     /** Moves the line with its order to another bill. */

@@ -49,8 +49,13 @@ public class OrderQueries {
     public record OrderView(UUID id, long number, String status, int version, UUID serverId, String server,
                             Instant submittedAt, boolean canModify, List<LineView> lines) {}
 
+    /**
+     * A bill as shown at the till (PAY-01). {@code total} is the gross amount at menu price;
+     * {@code net} is what is owed after discount; {@code balance} is what can still be paid.
+     */
     public record BillView(UUID id, long number, Channel channel, String status, UUID tableId, String table,
-                           BigDecimal total, BigDecimal paid, BigDecimal balance, int version,
+                           BigDecimal total, BigDecimal discount, BigDecimal net, BigDecimal paid, BigDecimal pending,
+                           BigDecimal refunded, BigDecimal balance, boolean settled, int version,
                            Instant openedAt, List<OrderView> orders) {}
 
     public record BillSummary(UUID id, long number, Channel channel, UUID tableId, String table,
@@ -104,11 +109,10 @@ public class OrderQueries {
                     null, null, null, null, null, null));
                 continue;
             }
-            BigDecimal total = BillMath.total(linesByBill.getOrDefault(b.getId(), List.of()));
-            BigDecimal balance = BillMath.balance(total, b.getPaidAmount());
-            TableState state = total.signum() > 0 && balance.signum() == 0 ? TableState.PAID : TableState.OCCUPIED;
+            BillMath.Totals totals = BillMath.totals(b, linesByBill.getOrDefault(b.getId(), List.of()));
+            TableState state = b.getSettledAt() != null ? TableState.PAID : TableState.OCCUPIED;
             result.add(new TableStatus(t.getId(), t.getRoomId(), t.getNumber(), t.getCapacity(), state,
-                b.getId(), b.getNumber(), total, balance, names.get(s.getOpenedBy()), s.getOpenedAt()));
+                b.getId(), b.getNumber(), totals.net(), totals.balance(), names.get(s.getOpenedBy()), s.getOpenedAt()));
         }
         return result;
     }
@@ -120,11 +124,11 @@ public class OrderQueries {
             .collect(Collectors.groupingBy(OrderLine::getBillId));
         List<BillSummary> result = new ArrayList<>();
         for (Bill b : open) {
-            BigDecimal total = BillMath.total(linesByBill.getOrDefault(b.getId(), List.of()));
+            BillMath.Totals totals = BillMath.totals(b, linesByBill.getOrDefault(b.getId(), List.of()));
             DiningTable table = tableOf(b);
             result.add(new BillSummary(b.getId(), b.getNumber(), b.getChannel(),
                 table == null ? null : table.getId(), table == null ? null : table.getNumber(),
-                total, BillMath.balance(total, b.getPaidAmount()), b.getOpenedAt()));
+                totals.net(), totals.balance(), b.getOpenedAt()));
         }
         return result;
     }
@@ -140,12 +144,12 @@ public class OrderQueries {
         List<OrderView> orderViews = orders.findByBillIdOrderByNumberAsc(b.getId()).stream()
             .map(o -> orderView(staff, o, byOrder.getOrDefault(o.getId(), List.of()), opts, names))
             .toList();
-        BigDecimal total = BillMath.total(all);
+        BillMath.Totals t = BillMath.totals(b, all);
         DiningTable table = tableOf(b);
         return new BillView(b.getId(), b.getNumber(), b.getChannel(), b.getStatus().name(),
             table == null ? null : table.getId(), table == null ? null : table.getNumber(),
-            total, Money.of(b.getPaidAmount()), BillMath.balance(total, b.getPaidAmount()), b.getVersion(),
-            b.getOpenedAt(), orderViews);
+            t.gross(), t.discount(), t.net(), t.paid(), t.pending(), t.refunded(), t.balance(), b.getSettledAt() != null,
+            b.getVersion(), b.getOpenedAt(), orderViews);
     }
 
     /** One order with its lines. */

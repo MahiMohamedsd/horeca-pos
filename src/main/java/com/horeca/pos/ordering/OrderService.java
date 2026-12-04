@@ -181,10 +181,9 @@ public class OrderService {
         return bills.save(Bill.open(staff.restaurantId(), counters.next(staff.restaurantId(), "bill"), session.getId(), Channel.DINE_IN));
     }
 
-    /** A fully paid table must be freed before it takes a new order (FR-ESP-07). */
-    private void refuseIfFullyPaid(Bill bill) {
-        BigDecimal total = BillMath.total(lines.findByBillId(bill.getId()));
-        if (total.signum() > 0 && bill.getPaidAmount().compareTo(total) >= 0) {
+    /** A fully paid table must be freed before it takes a new order (ESP-07). */
+    private static void refuseIfFullyPaid(Bill bill) {
+        if (bill.getSettledAt() != null) {
             throw ApiException.conflict("This bill is fully paid: free the table before a new order");
         }
     }
@@ -271,6 +270,11 @@ public class OrderService {
         boolean nothingLeft = lines.findByOrderId(order.getId()).stream().allMatch(l -> l.activeQty() == 0);
         order.changed(nothingLeft);
         bill.touch();
+        // Cancelling the last unpaid units of a partly paid bill leaves it fully paid (PAY-07).
+        BillMath.Totals totals = BillMath.totals(bill, lines.findByBillId(bill.getId()));
+        if (bill.getPaidAmount().signum() > 0 && totals.balance().signum() == 0 && totals.pending().signum() == 0) {
+            bill.settle();
+        }
         history.save(new OrderEvent(staff.restaurantId(), order.getId(), staff.userId(), OrderEvent.Kind.LINE_CANCELLED,
             "cancelled " + what + (prepared ? ", prepared" : ", not prepared") + (reason == null ? "" : ": " + reason)));
         events.publishEvent(new OrderingEvents.LineCancelled(staff.restaurantId(), order.getId(), bill.getId(), line.getId(),
@@ -337,8 +341,7 @@ public class OrderService {
         TableSession sourceSession = requireMovable(source);
         moveOrders(source.getId(), target.getId());
         sourceSession.close(staff.userId());
-        source.setStatus(Bill.Status.CLOSED);
-        source.setClosedAt(java.time.Instant.now());
+        source.close();
         target.touch();
         events.publishEvent(new OrderingEvents.BillChanged(staff.restaurantId(), target.getId(), tableOf(target)));
         events.publishEvent(new OrderingEvents.BillChanged(staff.restaurantId(), source.getId(), sourceSession.getTableId()));
@@ -349,8 +352,8 @@ public class OrderService {
         if (bill.getSessionId() == null || bill.getStatus() != Bill.Status.OPEN) {
             throw ApiException.conflict("Only an open table bill can be moved");
         }
-        if (bill.getPaidAmount().signum() > 0) {
-            throw ApiException.conflict("A bill with payments cannot be moved (DEC-07)");
+        if (bill.hasPayments() || bill.getPromoCodeId() != null || bill.getPartnerId() != null) {
+            throw ApiException.conflict("A bill with payments or a code cannot be moved (DEC-07)");
         }
         return sessions.findById(bill.getSessionId()).orElseThrow();
     }

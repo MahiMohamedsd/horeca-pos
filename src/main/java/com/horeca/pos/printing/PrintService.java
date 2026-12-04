@@ -8,6 +8,9 @@ import com.horeca.pos.identity.Actor;
 import com.horeca.pos.identity.AppUser;
 import com.horeca.pos.identity.AppUserRepository;
 import com.horeca.pos.ordering.*;
+import com.horeca.pos.payment.Payment;
+import com.horeca.pos.payment.PaymentEvents;
+import com.horeca.pos.payment.Receipts;
 import com.horeca.pos.platform.Restaurant;
 import com.horeca.pos.platform.RestaurantRepository;
 import com.horeca.pos.space.DiningTable;
@@ -52,6 +55,7 @@ public class PrintService {
     private final AppUserRepository users;
     private final RestaurantRepository restaurants;
     private final ApplicationEventPublisher events;
+    private final Receipts receipts;
 
     @SuppressWarnings("java:S107") // wiring of collaborators
     public PrintService(PrintJobRepository jobs, CatalogRepositories.Printers printers,
@@ -59,7 +63,7 @@ public class PrintService {
                         OrderingRepositories.Bills bills, OrderingRepositories.Lines lines,
                         OrderingRepositories.LineOptions lineOptions, OrderingRepositories.Sessions sessions,
                         TableRepository tables, AppUserRepository users, RestaurantRepository restaurants,
-                        ApplicationEventPublisher events) {
+                        ApplicationEventPublisher events, Receipts receipts) {
         this.jobs = jobs;
         this.printers = printers;
         this.categories = categories;
@@ -72,6 +76,7 @@ public class PrintService {
         this.users = users;
         this.restaurants = restaurants;
         this.events = events;
+        this.receipts = receipts;
     }
 
     // ------------------------------------------------------------------ automatic tickets
@@ -121,6 +126,47 @@ public class PrintService {
             t.render(), null));
     }
 
+    /**
+     * Prints a receipt for each payment confirmed at the till (PAY-05). Online payments get a
+     * digital receipt on the customer's phone instead.
+     */
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onPaymentConfirmed(PaymentEvents.PaymentConfirmed e) {
+        if (e.method() == Payment.Method.ONLINE) {
+            return;
+        }
+        Receipts.Receipt rc = receipts.of(e.restaurantId(), e.paymentId());
+        Ticket t = new Ticket().center(rc.restaurant());
+        if (rc.address() != null) t.center(rc.address());
+        if (rc.phone() != null) t.center("Tel : " + rc.phone());
+        t.blank()
+            .leftRight("Reçu n° " + rc.number(), TIME.format(rc.at()))
+            .text("Addition n° " + rc.billNumber() + (rc.table() == null ? "" : " - Table " + rc.table()))
+            .rule()
+            .leftRight("Mode : " + methodLabel(rc.method()), rc.reference() == null ? "" : "Réf. " + rc.reference())
+            .leftRight("MONTANT " + rc.currency(), Ticket.amount(rc.amount()));
+        if (rc.received() != null) {
+            t.leftRight("Reçu", Ticket.amount(rc.received()));
+            t.leftRight("Rendu", Ticket.amount(rc.change()));
+        }
+        t.leftRight("Reste à payer", Ticket.amount(rc.balanceAfter())).rule();
+        if (rc.footer() != null && !rc.footer().isBlank()) {
+            t.center(rc.footer());
+        }
+        save(PrintJob.create(e.restaurantId(), cashPrinter(e.restaurantId()), PrintJob.Kind.RECEIPT, "payment",
+            e.paymentId(), 0, t.render(), null));
+    }
+
+    private static String methodLabel(Payment.Method m) {
+        return switch (m) {
+            case CASH -> "Espèces";
+            case CARD -> "Carte (TPE)";
+            case ONLINE -> "En ligne";
+            case PLATFORM -> "Plateforme";
+        };
+    }
+
     // ------------------------------------------------------------------ on request
 
     /**
@@ -160,11 +206,15 @@ public class PrintService {
         qty.forEach((key, q) -> t.leftRight(q[0] + " x " + key.substring(0, key.lastIndexOf('|')),
             Ticket.amount(price.get(key).multiply(BigDecimal.valueOf(q[0])))));
         t.rule();
-        BigDecimal total = BillMath.total(all);
-        t.leftRight("TOTAL " + r.getCurrency(), Ticket.amount(total));
-        if (bill.getPaidAmount().signum() > 0) {
-            t.leftRight("Déjà payé", Ticket.amount(bill.getPaidAmount()));
-            t.leftRight("Reste à payer", Ticket.amount(BillMath.balance(total, bill.getPaidAmount())));
+        BillMath.Totals totals = BillMath.totals(bill, all);
+        if (totals.discount().signum() > 0) {
+            t.leftRight("Sous-total", Ticket.amount(totals.gross()));
+            t.leftRight("Remise", "-" + Ticket.amount(totals.discount()));
+        }
+        t.leftRight("TOTAL " + r.getCurrency(), Ticket.amount(totals.net()));
+        if (totals.paid().signum() > 0) {
+            t.leftRight("Déjà payé", Ticket.amount(totals.paid()));
+            t.leftRight("Reste à payer", Ticket.amount(totals.net().subtract(totals.paid()).max(BigDecimal.ZERO)));
         }
         if (r.getReceiptFooter() != null && !r.getReceiptFooter().isBlank()) {
             t.blank().center(r.getReceiptFooter());
