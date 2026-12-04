@@ -32,7 +32,11 @@ public class RealtimeHub {
     /** Streams are closed by the server after this long; the browser reconnects by itself. */
     static final long STREAM_TIMEOUT_MS = 30L * 60 * 1000;
 
+    /** Staff streams, by restaurant. */
     private final Map<UUID, List<SseEmitter>> streams = new ConcurrentHashMap<>();
+
+    /** Customer streams of the table QR page, by bill: they only hear about their own bill. */
+    private final Map<UUID, List<SseEmitter>> billStreams = new ConcurrentHashMap<>();
 
     /** Opens a stream for one restaurant. */
     public SseEmitter open(UUID restaurantId) {
@@ -47,9 +51,26 @@ public class RealtimeHub {
         return emitter;
     }
 
+    /** Opens a customer stream on one bill (table QR page, QRP-03). */
+    public SseEmitter openForBill(UUID billId) {
+        SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
+        List<SseEmitter> list = billStreams.computeIfAbsent(billId, k -> new CopyOnWriteArrayList<>());
+        list.add(emitter);
+        Runnable remove = () -> list.remove(emitter);
+        emitter.onCompletion(remove);
+        emitter.onTimeout(remove);
+        emitter.onError(e -> remove.run());
+        trySend(emitter, "ready", Map.of(), list);
+        return emitter;
+    }
+
     @TransactionalEventListener
     void on(OrderingEvents.BillChanged e) {
         publish(e.restaurantId(), new Notice("bill", e.billId(), e.tableId(), null, null));
+        Map<String, UUID> customerNotice = Map.of("billId", e.billId());
+        for (SseEmitter emitter : billStreams.getOrDefault(e.billId(), List.of())) {
+            trySend(emitter, "bill", customerNotice, billStreams.get(e.billId()));
+        }
     }
 
     @TransactionalEventListener
@@ -78,18 +99,30 @@ public class RealtimeHub {
     /** A comment line every 25 s keeps proxies from closing idle streams and reveals dead ones. */
     @Scheduled(fixedDelay = 25_000)
     void heartbeat() {
-        streams.forEach((rid, list) -> list.forEach(emitter -> {
-            try {
-                emitter.send(SseEmitter.event().comment("ping"));
-            } catch (IOException | IllegalStateException gone) {
-                list.remove(emitter);
-            }
-        }));
+        for (Map<UUID, List<SseEmitter>> all : List.of(streams, billStreams)) {
+            all.forEach((key, list) -> list.forEach(emitter -> {
+                try {
+                    emitter.send(SseEmitter.event().comment("ping"));
+                } catch (IOException | IllegalStateException gone) {
+                    list.remove(emitter);
+                }
+            }));
+        }
     }
 
     /** Number of open streams of a restaurant (monitoring and tests). */
     public int openStreams(UUID restaurantId) {
         return streams.getOrDefault(restaurantId, List.of()).size();
+    }
+
+    private static void trySend(SseEmitter emitter, String name, Object data, List<SseEmitter> owner) {
+        try {
+            emitter.send(SseEmitter.event().name(name).data(data));
+        } catch (IOException | IllegalStateException gone) {
+            if (owner != null) {
+                owner.remove(emitter);
+            }
+        }
     }
 
     private void send(UUID restaurantId, SseEmitter emitter, String name, Object data) {

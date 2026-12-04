@@ -179,6 +179,17 @@ public class PaymentService {
         return payment;
     }
 
+    /** Fails an online payment the provider never accepted (provider unreachable at start). */
+    @Transactional
+    public void failStarted(UUID paymentId, String reason) {
+        Payment found = payments.findById(paymentId).orElseThrow();
+        Bill bill = bills.lock(found.getBillId(), found.getRestaurantId()).orElseThrow();
+        Payment p = payments.findById(paymentId).orElseThrow();
+        if (p.getStatus() == Payment.Status.PENDING) {
+            failLocked(bill, p, reason);
+        }
+    }
+
     /** Stores the provider's reference of a started online payment. */
     @Transactional
     public void attachReference(UUID paymentId, String reference) {

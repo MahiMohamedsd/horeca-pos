@@ -73,9 +73,7 @@ public class AccessGuard {
         AppUser u = tenantUser();
         LocalDate today = LocalDate.now();
         Restaurant r = restaurants.findById(u.getRestaurantId()).orElseThrow(ApiException::notFound);
-        boolean licensed = r.getStatus() == Restaurant.Status.ACTIVE
-            && licences.findByRestaurantId(r.getId()).map(l -> l.isUsableOn(today)).orElse(false);
-        if (!licensed) {
+        if (!isOperating(r.getId())) {
             throw new ApiException(ErrorCode.LICENSE_INVALID, "Licence not active for this restaurant");
         }
         if (feature != null && !isFeatureActive(r.getId(), feature, today)) {
@@ -111,6 +109,16 @@ public class AccessGuard {
     /** Checks a restaurant operation allowed before the licence is active: the activation itself. */
     public Actor restaurantWithoutLicence(Permission permission) {
         return requirePermission(tenantUser(), permission);
+    }
+
+    /**
+     * Whether a restaurant may work today: active account and usable licence. Used by the
+     * signed-in checks above and by the public pages (table QR), which have no user.
+     */
+    public boolean isOperating(UUID restaurantId) {
+        LocalDate today = LocalDate.now();
+        return restaurants.findById(restaurantId).filter(r -> r.getStatus() == Restaurant.Status.ACTIVE).isPresent()
+            && licences.findByRestaurantId(restaurantId).map(l -> l.isUsableOn(today)).orElse(false);
     }
 
     /** Whether a restaurant currently has an optional feature; used to adapt behaviour, not to refuse. */
