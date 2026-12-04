@@ -16,6 +16,12 @@ public class ApiErrorHandler {
         return ResponseEntity.status(e.code.status).body(new ApiError(e.code.name(), e.getMessage(), Map.of()));
     }
 
+    /** Unreadable JSON, unknown enum value, wrong type: a 400 with our error shape. */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    ResponseEntity<ApiError> unreadable(org.springframework.http.converter.HttpMessageNotReadableException e) {
+        return ResponseEntity.badRequest().body(new ApiError(ErrorCode.VALIDATION_FAILED.name(), "Malformed request body", Map.of()));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiError> invalid(MethodArgumentNotValidException e) {
         var fields = new java.util.LinkedHashMap<String, String>();

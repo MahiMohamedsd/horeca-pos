@@ -16,6 +16,7 @@ public class AppUser {
     @Enumerated(EnumType.STRING)
     private Role role;
     private boolean active;
+    private boolean canCash;
     private Instant createdAt;
 
     protected AppUser() {}
@@ -40,4 +41,7 @@ public class AppUser {
     public boolean isActive() { return active; }
     public Instant getCreatedAt() { return createdAt; }
     public void setActive(boolean active) { this.active = active; }
+    /** FR-ADM-04: a manager who also works the till. */
+    public boolean isCanCash() { return canCash; }
+    public void setCanCash(boolean canCash) { this.canCash = canCash; }
 }

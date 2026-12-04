@@ -2,7 +2,7 @@
 
 Spring Boot 4 / Java 21 / PostgreSQL backend for the HORECA POS (CDC v1.3, SRS v1.2).
 
-## What's in it so far (week 1, days 1 to 2)
+## What's in it so far
 
 The SaaS foundation everything else sits on:
 
@@ -14,6 +14,14 @@ The SaaS foundation everything else sits on:
 - **Login** with JWT (HS256), bcrypt passwords, lock after 5 wrong passwords for 15 minutes.
 - **Audit** of sensitive actions with author, role, date, object, reason; refusals are kept even when the request fails.
 - **Error codes** from SRS section F: `ACCESS_DENIED`, `LICENSE_INVALID`, `FEATURE_UNAVAILABLE`, `NOT_FOUND`, `CONFLICT`, `TOO_MANY_ATTEMPTS`.
+
+### Module 2: restaurant setup (SRS B1 to B3)
+
+- **Settings** (`/api/restaurant/settings`): name, logo, colour, language (fr/en/ar), DZD, payment methods (CASH, CARD, QR), receipt footer. A manager can also hold the cashier role (`/api/users/{id}/cashier`); a manager without it can't take payments.
+- **Spaces** (`/api/floors`, `/api/rooms`, `/api/tables`, `/api/layout`): seat counts summed per room, floor and restaurant; every table gets a permanent random QR token at creation (`/api/tables/{id}/qr`) that survives moves and renumbering.
+- **Catalogue** (`/api/printers`, `/api/categories`, `/api/ingredients`, `/api/items`, `/api/variants`, `/api/menu`): categories routed to a printer, items with variants and prices, extras and removals, resold items (one stock unit per sale).
+- **Recipes**: quantities typed in any compatible unit (kg, g, l, cl, ml, unit) and stored in g / ml / unit; mixing mass and volume is refused. Every change creates a new recipe version; sub-recipes (dough, sauces) with their yield, and cycles refused.
+- **Costs**: material cost and margin per variant from current purchase prices; sub-recipes costed from their recipe and yield; an unknown cost shows as empty, never guessed. Only the manager sees costs.
 
 Acceptance tests **AT-13 to AT-20** are automated in `src/test/java/com/horeca/pos/SaasFoundationAcceptanceTest.java`.
 
@@ -51,7 +59,9 @@ com.horeca.pos
   identity/    users, roles, permissions, login, JWT, AccessGuard
   platform/    restaurants (tenants) and the Super Admin API
   licensing/   licences, activation codes, features, subscriptions
-  restaurant/  what restaurant staff see; staff accounts
+  restaurant/  what restaurant staff see; staff accounts; settings
+  space/       floors, rooms, tables, QR
+  catalog/     printers, categories, ingredients, items, variants, recipes, options, costs
   audit/       audit journal
 ```
 

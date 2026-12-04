@@ -35,7 +35,7 @@ abstract class ApiTestBase {
 
     @BeforeEach
     void cleanDatabase() throws Exception {
-        jdbc.execute("truncate audit_event, subscription, activation_code, app_user, licence, restaurant cascade");
+        jdbc.execute("truncate audit_event, app_user, restaurant cascade");
         throttle.clear();
         bootstrap.run(null);
         admin = login("superadmin", "admin-pass-123");

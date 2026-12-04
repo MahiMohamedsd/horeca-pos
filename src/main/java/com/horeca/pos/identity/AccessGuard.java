@@ -93,7 +93,7 @@ public class AccessGuard {
     }
 
     private static Actor requireRole(AppUser u, Permission permission) {
-        if (!permission.grantedTo(u.getRole())) {
+        if (!permission.grantedTo(u)) {
             throw new ApiException(ErrorCode.ACCESS_DENIED, "Not allowed");
         }
         return actor(u);
