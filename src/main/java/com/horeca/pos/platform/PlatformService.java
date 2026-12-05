@@ -2,11 +2,13 @@ package com.horeca.pos.platform;
 
 import com.horeca.pos.audit.AuditService;
 import com.horeca.pos.common.ApiException;
+import com.horeca.pos.common.Money;
 import com.horeca.pos.identity.Actor;
 import com.horeca.pos.identity.AppUser;
 import com.horeca.pos.identity.AppUserRepository;
 import com.horeca.pos.identity.Role;
 import com.horeca.pos.licensing.*;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -142,6 +144,18 @@ public class PlatformService {
         return overview(find(restaurantId));
     }
 
+    /** Records the licence's commercial type and sale price (SUP-13). */
+    @Transactional
+    public Overview setLicenceTerms(UUID restaurantId, String kind, BigDecimal price, String reason) {
+        Licence l = licence(restaurantId);
+        String before = l.getKind() + " " + l.getPrice();
+        l.setKind(kind.trim().toUpperCase());
+        l.setPrice(price == null ? null : Money.of(price));
+        audit.okWithDetails(restaurantId, "LICENCE_TERMS", "licence", l.getId(), reason,
+            before + " -> " + l.getKind() + " " + l.getPrice());
+        return overview(find(restaurantId));
+    }
+
     @Transactional(readOnly = true)
     public List<Feature> features() {
         return features.findAll();
@@ -151,13 +165,22 @@ public class PlatformService {
     @Transactional
     public Overview setSubscription(UUID restaurantId, String featureCode, Subscription.Status status,
                                     LocalDate endsOn, String reason) {
+        return setSubscription(restaurantId, featureCode, status, endsOn, null, null, reason);
+    }
+
+    /** Same, also recording the tariff and the start of the period when given (SUP-18). */
+    @Transactional
+    public Overview setSubscription(UUID restaurantId, String featureCode, Subscription.Status status,
+                                    LocalDate endsOn, BigDecimal price, LocalDate startsOn, String reason) {
         find(restaurantId);
         features.findById(featureCode).orElseThrow(ApiException::notFound);
         Subscription s = subscriptions.findByRestaurantIdAndFeatureCode(restaurantId, featureCode)
             .orElseGet(() -> new Subscription(restaurantId, featureCode));
         s.change(status, endsOn);
+        s.terms(price, startsOn);
         subscriptions.save(s);
-        audit.okWithDetails(restaurantId, "SUBSCRIPTION_" + status, "subscription", featureCode, reason, String.valueOf(endsOn));
+        audit.okWithDetails(restaurantId, "SUBSCRIPTION_" + status, "subscription", featureCode, reason,
+            "endsOn=" + endsOn + (price == null ? "" : ", price=" + price) + (startsOn == null ? "" : ", startsOn=" + startsOn));
         return overview(find(restaurantId));
     }
 

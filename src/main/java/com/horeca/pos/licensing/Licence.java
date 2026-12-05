@@ -1,6 +1,7 @@
 package com.horeca.pos.licensing;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -35,10 +36,17 @@ public class Licence {
 
     private Instant createdAt;
 
+    /** Commercial type, free text set by Evolvit IT (for example STANDARD, PREMIUM). */
+    private String kind;
+
+    /** Sale price in DZD, or null when not recorded (SUP-13). */
+    private BigDecimal price;
+
     public Licence(UUID restaurantId) {
         this.id = UUID.randomUUID();
         this.restaurantId = restaurantId;
         this.status = Status.NOT_ACTIVATED;
+        this.kind = "STANDARD";
         this.createdAt = Instant.now();
     }
 

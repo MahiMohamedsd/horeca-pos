@@ -45,6 +45,9 @@ public class AppUser {
 
     private Instant createdAt;
 
+    /** Last successful sign-in, or null if the account never signed in (SUP-03). */
+    private Instant lastLoginAt;
+
     public AppUser(UUID restaurantId, String username, String fullName, String passwordHash, Role role) {
         this.id = UUID.randomUUID();
         this.restaurantId = restaurantId;
@@ -54,5 +57,10 @@ public class AppUser {
         this.role = role;
         this.active = true;
         this.createdAt = Instant.now();
+    }
+
+    /** Records a successful sign-in. */
+    public void markSignedIn() {
+        this.lastLoginAt = Instant.now();
     }
 }
