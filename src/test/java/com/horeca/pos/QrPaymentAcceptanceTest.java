@@ -69,7 +69,11 @@ class QrPaymentAcceptanceTest extends ApiTestBase {
         // The provider page confirms; the receipt is available to the customer (QRP-03).
         String path = URI.create(phoneA.str("redirectUrl")).getPath();
         assertThat(raw("GET", path, null, Map.of()).body()).contains("Payment simulator", "1600");
-        assertThat(raw("POST", path + "/pay", null, Map.of()).statusCode()).isEqualTo(204);
+        var back = raw("POST", path + "/pay", null, Map.of());
+        // Back to this table's page, told which payment to follow (the server builds this address).
+        assertThat(back.statusCode()).isEqualTo(303);
+        assertThat(back.headers().firstValue("Location").orElseThrow())
+            .endsWith("/t/" + qrToken + "?payment=" + phoneA.str("paymentId"));
         assertThat(raw("POST", path + "/pay", null, Map.of()).statusCode()).isEqualTo(410); // used once
         Res status = call("GET", "/api/public/sessions/" + session + "/payments/" + phoneA.str("paymentId"), null, null);
         assertThat(status.body().get("status")).isEqualTo("CONFIRMED");

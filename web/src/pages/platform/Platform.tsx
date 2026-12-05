@@ -64,7 +64,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: 'ok
   return (
     <div className="card stack tight">
       <span className="muted small">{label}</span>
-      <b className={`num${tone ? ` tone-${tone}` : ''}`} style={{ fontSize: '1.8rem' }}>{value}</b>
+      <b className={`num${tone && value > 0 ? ` tone-${tone}` : ''}`} style={{ fontSize: '1.8rem' }}>{value}</b>
     </div>
   );
 }
@@ -400,12 +400,14 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
                 <div><b>{t(`feature.${f.code}`)}</b><div className="muted small">{f.description}</div>
                   {s && (s.price != null || s.startsOn || s.endsOn) && <div className="small num">{s.startsOn ?? '…'} → {s.endsOn ?? t('platform.noEnd')}{s.price != null ? <> · <Money value={s.price} currency /></> : null}</div>}
                 </div>
+                <div className="row">
                 {admin && <button className="btn small ghost" onClick={() => setEditSub({ feature: f.code, status: s?.status ?? 'ACTIVE', startsOn: s?.startsOn ?? '', endsOn: s?.endsOn ?? '', price: s?.price == null ? '' : String(s.price) })}>{t('common.edit')}</button>}
                 {admin ? (
                   <button className={`btn small${on ? ' selected' : ''}`} disabled={busy} onClick={() => run(() => api('PUT', `/api/platform/restaurants/${r.id}/subscriptions/${f.code}`, { status: on ? 'SUSPENDED' : 'ACTIVE' }), t('common.saved')).then(refresh)}>
                     {on ? t('platform.featureOn') : t('platform.featureOff')}
                   </button>
                 ) : <span className={`badge ${on ? 'ok' : ''}`}>{on ? t('platform.featureOn') : t('platform.featureOff')}</span>}
+                </div>
               </div>
             );
           })}

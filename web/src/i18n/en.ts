@@ -623,4 +623,12 @@ export const en: Record<string, string> = {
   "subscriptionStatus.ACTIVE": "Active",
   "subscriptionStatus.SUSPENDED": "Suspended",
   "subscriptionStatus.EXPIRED": "Expired",
+  "table.receipt": "Your receipt",
+  "table.receiptBill": "Bill",
+  "table.receiptMethod": "Payment method",
+  "table.receiptReference": "Reference",
+  "table.receiptAmount": "Amount paid",
+  "table.receiptBalance": "Left to pay on the bill",
+  "table.receiptSave": "Print or save",
+  "table.receiptTable": "Table",
 };

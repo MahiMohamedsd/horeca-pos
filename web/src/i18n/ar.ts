@@ -623,4 +623,12 @@ export const ar: Record<string, string> = {
   "subscriptionStatus.ACTIVE": "نشط",
   "subscriptionStatus.SUSPENDED": "معلّق",
   "subscriptionStatus.EXPIRED": "منتهٍ",
+  "table.receipt": "إيصالك",
+  "table.receiptBill": "الفاتورة",
+  "table.receiptMethod": "طريقة الدفع",
+  "table.receiptReference": "المرجع",
+  "table.receiptAmount": "المبلغ المدفوع",
+  "table.receiptBalance": "المتبقي على الفاتورة",
+  "table.receiptSave": "طباعة أو حفظ",
+  "table.receiptTable": "الطاولة",
 };
