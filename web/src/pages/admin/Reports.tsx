@@ -114,10 +114,10 @@ function ReportTables({ doc }: { doc: ReportDocument }) {
   const cell = (v: unknown, type: ColumnType) => {
     if (v === null || v === undefined) return '';
     if (typeof v !== 'number') return String(v);
-    if (type === 'MONEY') return formatMoney(v, lang);
-    if (type === 'QUANTITY') return formatQty(v, lang);
-    if (type === 'PERCENT') return `${formatQty(v, lang)} %`;
-    return formatQty(v, lang);
+    // Numbers are isolated left to right, so "1 922,50" is not reordered inside Arabic text.
+    if (type === 'MONEY') return <span className="num">{formatMoney(v, lang)}</span>;
+    if (type === 'PERCENT') return <span className="num">{formatQty(v, lang)} %</span>;
+    return <span className="num">{formatQty(v, lang)}</span>;
   };
   return (
     <div className="stack">

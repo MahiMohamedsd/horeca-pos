@@ -107,6 +107,49 @@ final class Labels {
             "بعض الأسطر بدون تكلفة معروفة: تكلفة المواد والهامش أقل من الواقع."})
     );
 
+    /** Stored codes (channels, payment methods, stock movements, losses, expenses) shown in reports. */
+    private static final Map<String, String[]> VALUES = Map.ofEntries(
+        Map.entry("DINE_IN", new String[] {"Sur place", "Dine-in", "في المطعم"}),
+        Map.entry("TAKEAWAY", new String[] {"À emporter", "Takeaway", "سفري"}),
+        Map.entry("PHONE", new String[] {"Téléphone", "Phone", "هاتف"}),
+        Map.entry("SOCIAL", new String[] {"Réseaux sociaux", "Social media", "شبكات التواصل"}),
+        Map.entry("PLATFORM", new String[] {"Plateforme", "Platform", "منصة"}),
+        Map.entry("CASH", new String[] {"Espèces", "Cash", "نقدًا"}),
+        Map.entry("CARD", new String[] {"Carte", "Card", "بطاقة"}),
+        Map.entry("ONLINE", new String[] {"En ligne", "Online", "عبر الإنترنت"}),
+        Map.entry("RECEIPT", new String[] {"Réception", "Receipt", "استلام"}),
+        Map.entry("CONSUMPTION", new String[] {"Consommation", "Consumption", "استهلاك"}),
+        Map.entry("PRODUCTION_IN", new String[] {"Production (entrée)", "Production in", "إنتاج (دخول)"}),
+        Map.entry("PRODUCTION_OUT", new String[] {"Production (sortie)", "Production out", "إنتاج (خروج)"}),
+        Map.entry("RETURN", new String[] {"Retour", "Return", "إرجاع"}),
+        Map.entry("LOSS", new String[] {"Perte", "Loss", "خسارة"}),
+        Map.entry("INVENTORY_ADJUST", new String[] {"Ajustement d'inventaire", "Inventory adjustment", "تسوية الجرد"}),
+        Map.entry("SUPPLIER_RETURN", new String[] {"Retour fournisseur", "Supplier return", "إرجاع للمورد"}),
+        Map.entry("ORDER_CANCELLATION", new String[] {"Annulation de commande", "Order cancellation", "إلغاء طلب"}),
+        Map.entry("MANUAL", new String[] {"Manuelle", "Manual", "يدوية"}),
+        Map.entry("SALARY", new String[] {"Salaires", "Salaries", "الأجور"}),
+        Map.entry("RENT", new String[] {"Loyer", "Rent", "الإيجار"}),
+        Map.entry("ENERGY", new String[] {"Énergie", "Energy", "الطاقة"}),
+        Map.entry("PACKAGING", new String[] {"Emballages", "Packaging", "التغليف"}),
+        Map.entry("MAINTENANCE", new String[] {"Entretien", "Maintenance", "الصيانة"}),
+        Map.entry("OTHER", new String[] {"Autre", "Other", "أخرى"}),
+        Map.entry("FIXED", new String[] {"Fixe", "Fixed", "ثابتة"}),
+        Map.entry("VARIABLE", new String[] {"Variable", "Variable", "متغيرة"})
+    );
+
+    /** A stored code in {@code lang}; an unknown code is shown as it is, so a new value never breaks a report. */
+    static String value(String code, String lang) {
+        String[] t = code == null ? null : VALUES.get(code);
+        if (t == null) {
+            return code;
+        }
+        return switch (normalise(lang)) {
+            case "en" -> t[1];
+            case "ar" -> t[2];
+            default -> t[0];
+        };
+    }
+
     /** The label in {@code lang} (fr, en or ar), falling back to French, then to the key. */
     static String get(String key, String lang) {
         String[] t = TEXT.get(key);

@@ -125,7 +125,7 @@ public class ReportService {
         Map<String, List<BillRow>> byChannel = new TreeMap<>();
         bills.forEach(b -> byChannel.computeIfAbsent(b.channel(), k -> new ArrayList<>()).add(b));
         List<List<Object>> channelRows = new ArrayList<>();
-        byChannel.forEach((ch, list) -> channelRows.add(List.of(ch, list.size(), sum(list.stream().map(BillRow::net).toList()))));
+        byChannel.forEach((ch, list) -> channelRows.add(List.of(c.v(ch), list.size(), sum(list.stream().map(BillRow::net).toList()))));
         Table byChannelTable = new Table(c.l("byChannel"), cols(c, "channel:TEXT", "bills:INTEGER", "net:MONEY"), channelRows,
             List.of(c.l("total"), bills.size(), net));
 
@@ -134,7 +134,7 @@ public class ReportService {
                 where restaurant_id = :rid and status = 'CONFIRMED' and confirmed_at >= :s and confirmed_at < :e
                 group by method order by method""")
             .param("rid", c.rid()).param("s", c.s()).param("e", c.e())
-            .query((rs, n) -> List.<Object>of(rs.getString(1), rs.getInt(2), Money.of(rs.getBigDecimal(3)))).list();
+            .query((rs, n) -> List.<Object>of(c.v(rs.getString(1)), rs.getInt(2), Money.of(rs.getBigDecimal(3)))).list();
         Table byMethod = new Table(c.l("byMethod"), cols(c, "method:TEXT", "count:INTEGER", "amount:MONEY"), methodRows,
             List.of(c.l("total"), methodRows.stream().mapToInt(r -> (Integer) r.get(1)).sum(),
                 sum(methodRows.stream().map(r -> (BigDecimal) r.get(2)).toList())));
@@ -222,7 +222,7 @@ public class ReportService {
                 from stock_movement m join ingredient i on i.id = m.ingredient_id
                 where m.restaurant_id = :rid and m.at >= :s and m.at < :e group by i.name, m.kind order by i.name, m.kind""")
             .param("rid", c.rid()).param("s", c.s()).param("e", c.e())
-            .query((rs, n) -> Arrays.<Object>asList(rs.getString(1), rs.getString(2), rs.getBigDecimal(3),
+            .query((rs, n) -> Arrays.<Object>asList(rs.getString(1), c.v(rs.getString(2)), rs.getBigDecimal(3),
                 rs.getBigDecimal(4) == null ? null : Money.of(rs.getBigDecimal(4))))
             .list();
         return List.of(
@@ -236,7 +236,7 @@ public class ReportService {
                 select decided_at, origin, description, quantity, value, reason from loss
                 where restaurant_id = :rid and status = 'CONFIRMED' and decided_at >= :s and decided_at < :e order by decided_at""")
             .param("rid", c.rid()).param("s", c.s()).param("e", c.e())
-            .query((rs, n) -> Arrays.<Object>asList(local(rs.getTimestamp(1)), rs.getString(2), rs.getString(3), rs.getBigDecimal(4),
+            .query((rs, n) -> Arrays.<Object>asList(local(rs.getTimestamp(1)), c.v(rs.getString(2)), rs.getString(3), rs.getBigDecimal(4),
                 rs.getBigDecimal(5), rs.getString(6)))
             .list();
         List<List<Object>> financial = jdbc.sql("""
@@ -279,7 +279,7 @@ public class ReportService {
                 select spent_on, category, kind, description, amount from expense
                 where restaurant_id = :rid and voided_at is null and spent_on between :f and :t order by spent_on""")
             .param("rid", c.rid()).param("f", c.period().from()).param("t", c.period().to())
-            .query((rs, n) -> Arrays.<Object>asList(rs.getDate(1).toString(), rs.getString(2), rs.getString(3), rs.getString(4),
+            .query((rs, n) -> Arrays.<Object>asList(rs.getDate(1).toString(), c.v(rs.getString(2)), c.v(rs.getString(3)), rs.getString(4),
                 rs.getBigDecimal(5)))
             .list();
         Map<String, BigDecimal> byCategory = new TreeMap<>();
@@ -378,6 +378,7 @@ public class ReportService {
         Timestamp s() { return Timestamp.from(period.start()); }
         Timestamp e() { return Timestamp.from(period.end()); }
         String l(String key) { return Labels.get(key, lang); }
+        String v(String code) { return Labels.value(code, lang); }
     }
 
     /** Columns from "key:TYPE" specs, labelled in the report's language. */
