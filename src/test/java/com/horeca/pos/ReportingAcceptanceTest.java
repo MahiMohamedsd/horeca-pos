@@ -87,7 +87,10 @@ class ReportingAcceptanceTest extends ApiTestBase {
         Res sales = call("GET", "/api/reports/sales?period=MONTH&lang=en", manager, null);
         Map<String, Object> byMethod = m(l(sales.body().get("tables")).get(2));
         assertThat(byMethod.get("title")).isEqualTo("Payments by method");
-        assertThat(l(byMethod.get("rows"))).containsExactly(List.of("CARD", 1, 800.0), List.of("CASH", 1, 1600.0));
+        assertThat(l(byMethod.get("rows"))).containsExactly(List.of("Card", 1, 800.0), List.of("Cash", 1, 1600.0));
+        // Stored codes are shown in the report's language, never as raw codes.
+        Map<String, Object> byChannelAr = m(l(call("GET", "/api/reports/sales?period=MONTH&lang=ar", manager, null).body().get("tables")).get(1));
+        assertThat(l(l(byChannelAr.get("rows")).get(0)).get(0)).isEqualTo("سفري");
 
         // Item margins.
         Map<String, Object> items = m(l(call("GET", "/api/reports/items?period=DAY", manager, null).body().get("tables")).get(0));

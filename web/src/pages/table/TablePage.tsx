@@ -36,7 +36,8 @@ interface CustomerBill {
   canApplyCode: boolean;
   payments: { number: number; method: string; amount: number; at: string }[];
 }
-interface PaymentStatus { paymentId: string; status: 'PENDING' | 'CONFIRMED' | 'FAILED'; failedReason: string | null }
+interface Receipt { number: number; at: string; restaurant: string; address: string | null; billNumber: number; table: string | null; method: string; reference: string | null; amount: number; balanceAfter: number; currency: string }
+interface PaymentStatus { paymentId: string; status: 'PENDING' | 'CONFIRMED' | 'FAILED'; failedReason: string | null; receipt: Receipt | null }
 
 export function TablePage() {
   const { qrToken = '' } = useParams();
@@ -52,6 +53,7 @@ export function TablePage() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'bad' | 'info'; text: string } | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const paymentId = search.get('payment');
 
   // The restaurant's colour on the customer's phone too.
@@ -70,6 +72,7 @@ export function TablePage() {
         const s = await api<PaymentStatus>('GET', `/api/public/sessions/${session}/payments/${paymentId}`);
         if (s.status === 'CONFIRMED') {
           setMessage({ kind: 'ok', text: t('table.paid') });
+          setReceipt(s.receipt);
         } else if (s.status === 'FAILED') {
           setMessage({ kind: 'bad', text: t('table.payFailed') });
         } else if (!stop && tries++ < 40) {
@@ -97,7 +100,7 @@ export function TablePage() {
     setBusy(true);
     setMessage(null);
     try {
-      const body: Record<string, unknown> = { requestId: requestId(), mode, returnUrl: `${location.origin}/t/${qrToken}` };
+      const body: Record<string, unknown> = { requestId: requestId(), mode };
       if (mode === 'ITEMS') body.items = Object.entries(units).filter(([, n]) => n > 0).map(([lineId, n]) => ({ lineId, units: n }));
       const started = await api<{ paymentId: string; redirectUrl: string }>('POST', `/api/public/sessions/${session}/payments`, body);
       location.href = started.redirectUrl;
@@ -139,6 +142,21 @@ export function TablePage() {
       </div>
 
       {message && <div className={`alert ${message.kind === 'info' ? '' : message.kind}`} role="status" style={{ marginBottom: 12 }}>{message.text}</div>}
+      {receipt && (
+        // The customer's digital receipt for this transaction (QRP-03, PAY-05).
+        <div className="card stack tight receipt" style={{ marginBottom: 12 }}>
+          <header className="row between"><h2>{t('table.receipt')}</h2><span className="muted num">N° {receipt.number}</span></header>
+          <div className="small">{receipt.restaurant}{receipt.address ? ` · ${receipt.address}` : ''}</div>
+          <div className="row between small"><span>{t('common.date')}</span><span className="num">{new Date(receipt.at).toLocaleString(lang === 'ar' ? 'ar-DZ' : lang)}</span></div>
+          <div className="row between small"><span>{t('table.receiptBill')}</span><span className="num">#{receipt.billNumber}</span></div>
+          {receipt.table && <div className="row between small"><span>{t('table.receiptTable')}</span><span className="num">{receipt.table}</span></div>}
+          <div className="row between small"><span>{t('table.receiptMethod')}</span><span>{t(`method.${receipt.method}`)}</span></div>
+          {receipt.reference && <div className="row between small" style={{ gap: 12 }}><span>{t('table.receiptReference')}</span><span className="num" style={{ wordBreak: 'break-all', textAlign: 'end' }}>{receipt.reference}</span></div>}
+          <div className="row between"><b>{t('table.receiptAmount')}</b><b><Money value={receipt.amount} currency /></b></div>
+          <div className="row between small"><span>{t('table.receiptBalance')}</span><span><Money value={receipt.balanceAfter} currency /></span></div>
+          <button className="btn" onClick={() => window.print()}>{t('table.receiptSave')}</button>
+        </div>
+      )}
 
       {!access.data ? <div className="empty">{t('common.loading')}</div> : !session ? (
         <div className="card empty">{t('table.noBill')}</div>

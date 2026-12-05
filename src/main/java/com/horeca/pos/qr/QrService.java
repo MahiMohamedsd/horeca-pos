@@ -4,6 +4,7 @@ import com.horeca.pos.common.ApiException;
 import com.horeca.pos.common.ErrorCode;
 import com.horeca.pos.common.Money;
 import com.horeca.pos.identity.AccessGuard;
+import com.horeca.pos.identity.PosProperties;
 import com.horeca.pos.ordering.*;
 import com.horeca.pos.payment.*;
 import com.horeca.pos.payment.online.OnlinePaymentProvider;
@@ -61,13 +62,14 @@ public class QrService {
     private final CommercialService commercial;
     private final Receipts receipts;
     private final OnlinePaymentProvider provider;
+    private final String publicUrl;
 
     @SuppressWarnings("java:S107") // wiring of collaborators
     public QrService(TableRepository tables, OrderingRepositories.Sessions sessions, OrderingRepositories.Bills bills,
                      OrderingRepositories.Lines lines, OrderingRepositories.LineOptions lineOptions,
                      PaymentRepositories.Payments payments, RestaurantRepository restaurants, AccessGuard guard,
                      PaymentService paymentService, CommercialService commercial, Receipts receipts,
-                     OnlinePaymentProvider provider) {
+                     OnlinePaymentProvider provider, PosProperties props) {
         this.tables = tables;
         this.sessions = sessions;
         this.bills = bills;
@@ -80,6 +82,8 @@ public class QrService {
         this.commercial = commercial;
         this.receipts = receipts;
         this.provider = provider;
+        String url = props.publicUrl() == null ? "http://localhost:5173" : props.publicUrl();
+        this.publicUrl = url.replaceAll("/+$", "");
     }
 
     /** Scanning the permanent QR code (QRP-01). A free table has no session to show. */
@@ -122,8 +126,7 @@ public class QrService {
      * Starts paying selected items or the whole balance (QRP-02). The items are reserved before
      * the customer leaves for the provider's page, so two phones cannot pay the same item (AT-07).
      */
-    public Started pay(String qrSession, UUID requestId, Payment.Mode mode, List<PaymentService.ItemSelection> items,
-                       String returnUrl) {
+    public Started pay(String qrSession, UUID requestId, Payment.Mode mode, List<PaymentService.ItemSelection> items) {
         Access a = access(qrSession);
         if (!guard.isFeatureActive(a.restaurant().getId(), FEATURE, LocalDate.now())) {
             throw new ApiException(ErrorCode.FEATURE_UNAVAILABLE, "Online payment is not available here; please pay at the counter");
@@ -138,13 +141,23 @@ public class QrService {
         OnlinePaymentProvider.Checkout checkout;
         try {
             checkout = provider.start(payment.getId().toString(), payment.getAmount(), a.restaurant().getCurrency(),
-                a.restaurant().getName() + " - addition " + a.bill().getNumber(), returnUrl);
+                a.restaurant().getName() + " - addition " + a.bill().getNumber(), returnUrl(a, payment));
         } catch (RuntimeException providerDown) {
             paymentService.failStarted(payment.getId(), "Provider unavailable");
             throw ApiException.conflict("Online payment is unavailable right now; please try again or pay at the counter");
         }
         paymentService.attachReference(payment.getId(), checkout.reference());
         return new Started(payment.getId(), checkout.redirectUrl());
+    }
+
+    /**
+     * Where the provider sends the customer back: this table's page, told which payment to follow
+     * so it can show the confirmation and the digital receipt. Built here from the configured
+     * public address, never taken from the browser, so the provider can't be made to redirect
+     * the customer to another site.
+     */
+    private String returnUrl(Access a, Payment payment) {
+        return publicUrl + "/t/" + a.table().getQrToken() + "?payment=" + payment.getId();
     }
 
     /** Status of a payment started from this page, with its digital receipt once confirmed (QRP-03). */

@@ -58,6 +58,8 @@ public class AuthService {
             throw new ApiException(ErrorCode.UNAUTHENTICATED, "Wrong username or password");
         }
         throttle.succeeded(username);
+        user.markSignedIn();
+        users.save(user);
         return new Session(issueToken(user), Instant.now().plus(ttlHours, ChronoUnit.HOURS), user);
     }
 

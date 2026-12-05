@@ -23,8 +23,8 @@ public class QrController {
     public record ItemRequest(@NotNull UUID lineId, @Min(1) int units) {}
 
     /** {@code mode}: ITEMS with {@code items}, or BALANCE for everything left. */
-    public record PayRequest(@NotNull UUID requestId, @NotNull Payment.Mode mode, List<@Valid ItemRequest> items,
-                             @Size(max = 500) String returnUrl) {}
+    /** The return address is built by the server (see QrService), not sent by the page. */
+    public record PayRequest(@NotNull UUID requestId, @NotNull Payment.Mode mode, List<@Valid ItemRequest> items) {}
 
     public record CodeRequest(@NotBlank @Size(max = 40) String code) {}
 
@@ -50,7 +50,7 @@ public class QrController {
     @ResponseStatus(HttpStatus.CREATED)
     public QrService.Started pay(@PathVariable String session, @Valid @RequestBody PayRequest req) {
         return qr.pay(session, req.requestId(), req.mode(), req.items() == null ? null
-            : req.items().stream().map(i -> new PaymentService.ItemSelection(i.lineId(), i.units())).toList(), req.returnUrl());
+            : req.items().stream().map(i -> new PaymentService.ItemSelection(i.lineId(), i.units())).toList());
     }
 
     @GetMapping("/sessions/{session}/payments/{paymentId}")
