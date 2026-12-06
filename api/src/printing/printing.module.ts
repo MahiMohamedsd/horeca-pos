@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 import { setRestaurant } from '../common/context.js';
 import { CurrentUser, Public, RequirePermission, RestaurantId } from '../common/decorators.js';
@@ -22,7 +23,7 @@ class ReprintDto {
   @IsOptional() @IsString() printerId?: string;
 }
 class PollDto {
-  @IsOptional() @IsInt() @Min(1) @Max(20) max?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20) max?: number;
 }
 
 const CLAIM_TIMEOUT_MS = 30_000;
