@@ -81,8 +81,8 @@ export function I18nProvider({ children, defaultLang }: { children: ReactNode; d
     const error = (e: unknown) => {
       if (e instanceof ApiError) {
         const known = DICTS[lang][`error.${e.code}`];
-        if (e.code === 'VALIDATION_FAILED' && Object.keys(e.fields).length) {
-          return `${t('error.VALIDATION_FAILED')} (${Object.keys(e.fields).join(', ')})`;
+        if (e.code === 'VALIDATION_FAILED' && Array.isArray(e.details)) {
+          return `${t('error.VALIDATION_FAILED')} (${(e.details as string[]).join(', ')})`;
         }
         return known ?? t('error.generic');
       }

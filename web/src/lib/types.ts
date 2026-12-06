@@ -1,7 +1,6 @@
 /**
- * Shapes of the backend's JSON answers used by the screens. They mirror the Java records of
- * the same name (OrderQueries.BillView, MenuQueries.CategoryView...). Amounts arrive as
- * numbers with two decimals.
+ * Shapes used by the screens. lib/adapters.ts builds them from the API answers (amounts
+ * arrive as strings with two decimals there and are numbers here).
  */
 export type Channel = 'DINE_IN' | 'TAKEAWAY' | 'PHONE' | 'SOCIAL' | 'PLATFORM';
 export type TableState = 'FREE' | 'OCCUPIED' | 'PAID';
@@ -67,6 +66,11 @@ export interface BillView {
   version: number;
   openedAt: string;
   orders: OrderView[];
+  /** ITEMS until a free amount is paid, then AMOUNT for good (design pack §7.1). */
+  mode: 'ITEMS' | 'AMOUNT';
+  apiStatus: string;
+  payments: { id: string; number: number; method: string; mode: string; status: string; amount: string; at: string }[];
+  partnerId: string | null;
 }
 
 export interface BillSummary {

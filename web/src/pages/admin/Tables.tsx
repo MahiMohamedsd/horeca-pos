@@ -21,7 +21,7 @@ type Edit =
 
 export function Tables() {
   const { t } = useI18n();
-  const layout = useLoad(() => api<Layout>('GET', '/api/layout'));
+  const layout = useLoad(() => api<Layout>('GET', '/layout'));
   const [edit, setEdit] = useState<Edit | null>(null);
   const [qr, setQr] = useState<TableView[] | null>(null);
   if (layout.error) return <LoadError error={layout.error} retry={layout.reload} />;
@@ -88,11 +88,11 @@ function EditDialog({ edit, rooms, onClose }: { edit: Edit; rooms: RoomView[]; o
   const save = async () => {
     const call = () => {
       switch (edit.kind) {
-        case 'floor': return v ? api('PATCH', `/api/floors/${v.id}`, { name: name.trim(), active }) : api('POST', '/api/floors', { name: name.trim() });
-        case 'room': return v ? api('PATCH', `/api/rooms/${v.id}`, { name: name.trim(), active }) : api('POST', '/api/rooms', { floorId: edit.floorId, name: name.trim() });
+        case 'floor': return v ? api('PATCH', `/floors/${v.id}`, { name: name.trim(), active }) : api('POST', '/floors', { name: name.trim() });
+        case 'room': return v ? api('PATCH', `/rooms/${v.id}`, { name: name.trim(), active }) : api('POST', '/rooms', { floorId: edit.floorId, name: name.trim() });
         case 'table': return v
-          ? api('PATCH', `/api/tables/${v.id}`, { number: name.trim(), capacity: Number(capacity), roomId, active })
-          : api('POST', '/api/tables', { roomId: edit.roomId, number: name.trim(), capacity: Number(capacity) });
+          ? api('PATCH', `/tables/${v.id}`, { number: name.trim(), capacity: Number(capacity), roomId, active })
+          : api('POST', '/tables', { roomId: edit.roomId, number: name.trim(), capacity: Number(capacity) });
       }
     };
     if (await run(call, t('common.saved')) !== undefined) onClose();
@@ -125,7 +125,7 @@ function QrSheet({ tables, onClose }: { tables: TableView[]; onClose(): void }) 
     void (async () => {
       const out = [];
       for (const x of tables) {
-        const q = await api<{ number: string; content: string }>('GET', `/api/tables/${x.id}/qr`);
+        const q = await api<{ number: string; content: string }>('GET', `/tables/${x.id}/qr`);
         out.push({ number: q.number, url: q.content, image: await QRCode.toDataURL(q.content, { margin: 1, width: 360, errorCorrectionLevel: 'M' }) });
       }
       if (live) setCodes(out);

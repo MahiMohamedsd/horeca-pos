@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { useI18n } from '../i18n';
-import { api } from '../lib/api';
+import { cancelLine } from '../lib/adapters';
 import type { BillView, LineView, OrderView } from '../lib/types';
 import { Dialog, Field, Money, Stepper, useAction } from './ui';
 
@@ -64,7 +64,7 @@ export function BillLines({ bill, onChanged, allowCancel }: { bill: BillView; on
   );
 }
 
-function CancelDialog({ order, line, onClose, onDone }: { order: OrderView; line: LineView; onClose(): void; onDone(b: BillView): void }) {
+function CancelDialog({ order: _order, line, onClose, onDone }: { order: OrderView; line: LineView; onClose(): void; onDone(b: BillView): void }) {
   const { t } = useI18n();
   const { busy, run } = useAction();
   const max = line.quantity - line.cancelled - line.paid;
@@ -72,16 +72,14 @@ function CancelDialog({ order, line, onClose, onDone }: { order: OrderView; line
   const [prepared, setPrepared] = useState<boolean | null>(null);
   const [reason, setReason] = useState('');
   const submit = async () => {
-    const b = await run(() => api<BillView>('POST', `/api/orders/${order.id}/lines/${line.id}/cancel`, {
-      quantity, prepared, reason: reason.trim() || null, expectedVersion: order.version,
-    }), t('bill.cancelDone'));
+    const b = await run(() => cancelLine(line.id, { quantity, prepared: !!prepared, reason: reason.trim() }), t('bill.cancelDone'));
     if (b) onDone(b);
   };
   return (
     <Dialog title={t('bill.cancelTitle', { item: line.item })} onClose={onClose} footer={
       <>
         <button className="btn" onClick={onClose}>{t('common.back')}</button>
-        <button className="btn danger solid" disabled={busy || prepared === null || (prepared && !reason.trim())} onClick={submit}>{t('bill.cancelConfirm')}</button>
+        <button className="btn danger solid" disabled={busy || prepared === null || reason.trim().length < 3} onClick={submit}>{t('bill.cancelConfirm')}</button>
       </>
     }>
       <div className="stack">

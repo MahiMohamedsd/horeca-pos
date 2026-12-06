@@ -28,7 +28,7 @@ export function Dashboard() {
   const [period, setPeriod] = useState<PeriodKind>('DAY');
   const kind = has('REPORTS_PLUS') ? 'finance' : 'sales';
   const { lang } = useI18n();
-  const doc = useLoad(() => api<ReportDocument>('GET', `/api/reports/${kind}?period=${period}&lang=${lang}`), [period, kind, lang]);
+  const doc = useLoad(() => api<ReportDocument>('GET', `/reports/${kind}?period=${period}&lang=${lang}`), [period, kind, lang]);
   return (
     <div className="stack">
       <div className="page-head">
@@ -62,7 +62,7 @@ export function Dashboard() {
 export function Reports() {
   const { t, lang } = useI18n();
   const { has } = useAuth();
-  const kinds = useLoad(() => api<{ kinds: string[] }>('GET', '/api/reports'));
+  const kinds = useLoad(() => api<{ kinds: string[] }>('GET', '/reports'));
   const [kind, setKind] = useState('sales');
   const [period, setPeriod] = useState<PeriodKind>('DAY');
   const [date, setDate] = useState(today());
@@ -71,7 +71,7 @@ export function Reports() {
   const { busy, run } = useAction();
   const query = `period=${period}&lang=${lang}` + (period === 'CUSTOM' ? `&from=${from}&to=${to}` : `&date=${date}`);
   const available = (kinds.data?.kinds ?? []).filter((k) => k !== 'finance' || has('REPORTS_PLUS'));
-  const doc = useLoad(() => api<ReportDocument>('GET', `/api/reports/${kind}?${query}`), [kind, query]);
+  const doc = useLoad(() => api<ReportDocument>('GET', `/reports/${kind}?${query}`), [kind, query]);
 
   return (
     <div className="stack">
@@ -79,8 +79,8 @@ export function Reports() {
         <h1>{t('admin.reports')}</h1>
         {has('REPORTS_PLUS') ? (
           <div className="row">
-            <button className="btn" disabled={busy} onClick={() => run(() => download(`/api/reports/${kind}?${query}&format=pdf`, `${kind}.pdf`))}>PDF</button>
-            <button className="btn" disabled={busy} onClick={() => run(() => download(`/api/reports/${kind}?${query}&format=xlsx`, `${kind}.xlsx`))}>Excel</button>
+            <button className="btn" disabled={busy} onClick={() => run(() => download(`/reports/${kind}?${query}&format=pdf`, `${kind}.pdf`))}>PDF</button>
+            <button className="btn" disabled={busy} onClick={() => run(() => download(`/reports/${kind}?${query}&format=xlsx`, `${kind}.xlsx`))}>Excel</button>
           </div>
         ) : <span className="muted small">{t('reports.exportsNeedPlus')}</span>}
       </div>

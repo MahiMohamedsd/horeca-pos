@@ -67,7 +67,7 @@ export class OrderingService {
       orderBy: { openedAt: 'asc' },
     });
     return bills.map((b) => ({
-      id: b.id, number: b.number, channel: b.channel, table: b.session?.table.number ?? null, mode: b.mode, status: b.status,
+      id: b.id, number: b.number, channel: b.channel, tableId: b.session?.tableId ?? null, table: b.session?.table.number ?? null, mode: b.mode, status: b.status,
       total: b.total.toFixed(2), balance: balanceOf(b).toFixed(2), openedAt: b.openedAt,
     }));
   }
@@ -75,12 +75,21 @@ export class OrderingService {
   async bill(id: string) {
     const bill = await this.prisma.db.bill.findUnique({
       where: { id },
-      include: { lines: { orderBy: { createdAt: 'asc' } }, payments: { orderBy: { createdAt: 'asc' } }, session: { include: { table: true } } },
+      include: {
+        lines: { orderBy: { createdAt: 'asc' } }, payments: { orderBy: { createdAt: 'asc' } }, session: { include: { table: true } },
+        orders: { orderBy: { submittedAt: 'asc' } },
+      },
     });
     if (!bill) throw new DomainError('NOT_FOUND');
+    const servers = await this.prisma.db.user.findMany({ where: { id: { in: [...new Set(bill.orders.map((o) => o.serverId))] } }, select: { id: true, fullName: true } });
     return {
       ...billView(bill),
+      tableId: bill.session?.tableId ?? null,
       table: bill.session?.table.number ?? null,
+      partnerId: bill.partnerId,
+      openedAt: bill.openedAt,
+      refunded: D(bill.refunded).toFixed(2),
+      orders: bill.orders.map((o) => ({ id: o.id, number: o.number, serverId: o.serverId, server: servers.find((u) => u.id === o.serverId)?.fullName ?? '', submittedAt: o.submittedAt })),
       payments: bill.payments.map((p) => ({ id: p.id, number: p.number, method: p.method, mode: p.mode, status: p.status, amount: p.amount.toFixed(2), at: p.confirmedAt ?? p.createdAt })),
     };
   }
@@ -177,6 +186,21 @@ export class OrderingService {
     });
     this.changed(restaurantId, bill.id, bill.sessionId);
     return this.bill(bill.id);
+  }
+
+  /** Prints the bill for the customer (addition / pre-bill) on the cash printer. */
+  async printBill(restaurantId: string, user: AuthUser, id: string) {
+    const b = await this.bill(id);
+    const content = [
+      `ADDITION ${b.number}${b.table ? `  -  TABLE ${b.table}` : ''}`,
+      ...b.lines.filter((l) => l.quantity - l.cancelled > 0).map((l) => `${l.quantity - l.cancelled} x ${l.item} ${l.variant !== 'Standard' ? l.variant : ''}  ${D(l.unitPrice).times(l.quantity - l.cancelled).toFixed(2)}`),
+      `Sous-total: ${b.subtotal} DA`,
+      ...(D(b.discount).gt(0) ? [`Remise: -${b.discount} DA`] : []),
+      `Total: ${b.total} DA`,
+      ...(D(b.paid).gt(0) ? [`Deja paye: ${b.paid} DA`, `Reste: ${b.balance} DA`] : []),
+    ];
+    await this.prisma.db.$transaction((tx) => this.printing.queueReceipt(tx, restaurantId, user.id, content, id));
+    return { queued: true };
   }
 
   // ───────────── internals ─────────────
@@ -277,6 +301,9 @@ export class OrderingController {
 
   @Get('bills/:id') @RequirePermission('bills.view')
   bill(@Param('id', ParseUUIDPipe) id: string) { return this.ordering.bill(id); }
+
+  @Post('bills/:id/print') @HttpCode(200) @RequirePermission('bills.view')
+  print(@RestaurantId() rid: string, @CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) { return this.ordering.printBill(rid, u, id); }
 
   @Post('bills') @Idempotent() @RequirePermission('orders.create')
   createBill(@RestaurantId() rid: string, @CurrentUser() u: AuthUser, @Body() dto: NoTableBillDto) { return this.ordering.createBill(rid, u, dto); }

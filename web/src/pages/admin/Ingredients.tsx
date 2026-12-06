@@ -36,7 +36,7 @@ export function costLabel(i: IngredientView, lang: string, t: (k: string) => str
 export function Ingredients() {
   const { t, lang } = useI18n();
   const { has } = useAuth();
-  const list = useLoad(() => api<IngredientView[]>('GET', '/api/ingredients'));
+  const list = useLoad(() => api<IngredientView[]>('GET', '/ingredients'));
   const [editing, setEditing] = useState<IngredientView | 'new' | null>(null);
   const [recipe, setRecipe] = useState<IngredientView | null>(null);
   const [history, setHistory] = useState<IngredientView | null>(null);
@@ -108,7 +108,7 @@ function IngredientDialog({ value, onClose }: { value?: IngredientView; onClose(
     };
     if (!value) { body.baseUnit = baseUnit; body.subRecipe = subRecipe; }
     if (cost && !subRecipe) body.cost = { amount: Number(cost.replace(',', '.')), per: costPer };
-    const ok = await run(() => value ? api('PATCH', `/api/ingredients/${value.id}`, body) : api('POST', '/api/ingredients', body), t('common.saved'));
+    const ok = await run(() => value ? api('PATCH', `/ingredients/${value.id}`, body) : api('POST', '/ingredients', body), t('common.saved'));
     if (ok !== undefined) onClose();
   };
   return (
@@ -156,7 +156,7 @@ function IngredientDialog({ value, onClose }: { value?: IngredientView; onClose(
 
 function PriceHistory({ ingredient, onClose }: { ingredient: IngredientView; onClose(): void }) {
   const { t, lang } = useI18n();
-  const points = useLoad(() => api<{ purchasedOn: string; supplier: string; quantity: number; unitCost: number }[]>('GET', `/api/ingredients/${ingredient.id}/price-history`));
+  const points = useLoad(() => api<{ purchasedOn: string; supplier: string; quantity: number; unitCost: number }[]>('GET', `/ingredients/${ingredient.id}/price-history`));
   const factor = ingredient.baseUnit === 'UNIT' ? 1 : 1000;
   return (
     <Dialog title={t('ingredients.pricesOf', { name: ingredient.name })} onClose={onClose}>
@@ -184,7 +184,7 @@ function ScheduleDialog({ ingredient, onClose }: { ingredient: IngredientView; o
   return (
     <Dialog title={t('ingredients.scheduleOf', { name: ingredient.name })} onClose={onClose} footer={
       <><button className="btn" onClick={onClose}>{t('common.cancel')}</button><button className="btn primary" disabled={busy} onClick={async () => {
-        if (await run(() => api('PUT', `/api/ingredients/${ingredient.id}/check-schedule`, { frequency, mode }), t('common.saved')) !== undefined) onClose();
+        if (await run(() => api('PUT', `/ingredients/${ingredient.id}/check-schedule`, { frequency, mode }), t('common.saved')) !== undefined) onClose();
       }}>{t('common.save')}</button></>
     }>
       <div className="stack">

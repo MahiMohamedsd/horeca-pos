@@ -1,24 +1,23 @@
 /**
- * The signed-in account, kept in localStorage so a tablet stays signed in across reloads
- * until the token expires (12 h by default on the backend).
+ * The signed-in account.
  *
- * The token is the only secret kept in the browser. Everything else (role, restaurant) is
- * re-read from /api/me at start-up, so a role change or a deactivated account applies at once.
+ * The short access token (15 min) is kept in localStorage so a tablet survives a reload; the
+ * long refresh token lives in an HttpOnly cookie the page cannot read. Everything else
+ * (permissions, restaurant, options) is re-read from /auth/me, so a permission removed by the
+ * manager applies at once (AT-19).
  */
-export type Role = 'SUPER_ADMIN' | 'PLATFORM_SUPPORT' | 'MANAGER' | 'CASHIER' | 'SERVER';
-
 export interface Me {
-  userId: string;
-  username: string;
-  fullName: string;
-  role: Role;
-  canCash: boolean;
-  restaurantId: string | null;
+  user: { id: string; username: string; fullName: string; hasPin: boolean };
+  restaurant: { id: string; name: string; status: string; currency: string } | null;
+  platform: boolean;
+  permissions: string[];
+  features: string[];
+  licence: { writable: boolean } | null;
 }
 
 interface Stored {
   token: string;
-  expiresAt: string;
+  expiresAt: number;
 }
 
 const KEY = 'horeca.session';
@@ -26,9 +25,7 @@ const listeners = new Set<() => void>();
 
 function read(): Stored | null {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Stored | null;
-    if (!s || new Date(s.expiresAt).getTime() <= Date.now()) return null;
-    return s;
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null') as Stored | null;
   } catch {
     return null;
   }
@@ -38,13 +35,17 @@ export const session = {
   token(): string | null {
     return read()?.token ?? null;
   },
-  save(token: string, expiresAt: string): void {
+  expired(): boolean {
+    const s = read();
+    return !s || s.expiresAt <= Date.now() + 15_000;
+  },
+  save(token: string, expiresInSeconds: number, notify = true): void {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ token, expiresAt }));
+      localStorage.setItem(KEY, JSON.stringify({ token, expiresAt: Date.now() + expiresInSeconds * 1000 }));
     } catch {
       /* private mode: the session lasts as long as the page */
     }
-    listeners.forEach((l) => l());
+    if (notify) listeners.forEach((l) => l());
   },
   clear(): void {
     try {
@@ -54,29 +55,34 @@ export const session = {
     }
     listeners.forEach((l) => l());
   },
-  /** Called when the user signs in or out (or the token is rejected). */
+  /** Called when the user signs in or out (or the session is rejected). */
   subscribe(listener: () => void): () => void {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
 };
 
-/** Which screen each role lands on after signing in. */
-export function homeOf(me: Me): string {
-  switch (me.role) {
-    case 'SUPER_ADMIN':
-    case 'PLATFORM_SUPPORT':
-      return '/platform';
-    case 'MANAGER':
-      return '/admin';
-    case 'CASHIER':
-      return '/pos';
-    default:
-      return '/server';
-  }
+/** Does the account hold this permission (module.action)? The server checks again on every call. */
+export function can(me: Me | null, permission: string): boolean {
+  return !!me?.permissions.includes(permission);
 }
 
-/** Whether this account may take payments (cashier, or a manager who also holds the till). */
+/** Takes orders at the tables (waiter screen). */
+export const takesOrders = (me: Me) => can(me, 'tables.open') || can(me, 'orders.create');
+/** Holds the till (cashier screen). */
 export function canCash(me: Me): boolean {
-  return me.role === 'CASHIER' || (me.role === 'MANAGER' && me.canCash);
+  return can(me, 'payments.cash') || can(me, 'payments.card');
+}
+/** Sees the back office (any management permission). */
+export const managesRestaurant = (me: Me) =>
+  ['reports.view', 'catalog.manage', 'space.manage', 'users.manage', 'stock.view', 'finance.manage', 'printers.manage', 'promo.manage', 'reservations.manage']
+    .some((p) => can(me, p));
+
+/** Which screen an account lands on after signing in (unified app: by permissions, not by role). */
+export function homeOf(me: Me): string {
+  if (me.platform) return '/platform';
+  if (can(me, 'reports.view')) return '/admin';
+  if (canCash(me)) return '/pos';
+  if (takesOrders(me)) return '/server';
+  return '/admin';
 }

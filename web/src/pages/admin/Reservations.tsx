@@ -15,11 +15,11 @@ export function Reservations() {
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
   const from = new Date(`${day}T00:00:00`).toISOString();
   const to = new Date(new Date(`${day}T00:00:00`).getTime() + 86_400_000).toISOString();
-  const list = useLoad(() => api<Reservation[]>('GET', `/api/reservations?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`), [day]);
+  const list = useLoad(() => api<Reservation[]>('GET', `/reservations?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`), [day]);
   const [adding, setAdding] = useState(false);
   const { run } = useAction();
   const time = (iso: string) => new Date(iso).toLocaleTimeString(lang === 'ar' ? 'ar-DZ' : lang, { hour: '2-digit', minute: '2-digit' });
-  const setStatus = (r: Reservation, status: string) => run(() => api('POST', `/api/reservations/${r.id}/status`, { status }), t('common.saved')).then(list.reload);
+  const setStatus = (r: Reservation, status: string) => run(() => api('POST', `/reservations/${r.id}/status`, { status }), t('common.saved')).then(list.reload);
   return (
     <div className="stack">
       <div className="page-head">
@@ -56,7 +56,7 @@ function BookDialog({ day, onClose }: { day: string; onClose(): void }) {
   const { busy, run } = useAction();
   // The layout lists every table to the manager, whether or not they also hold the till.
   const floor = useLoad(async () => {
-    const layout = await api<{ floors: { rooms: { tables: { id: string; number: string; capacity: number; active: boolean }[] }[] }[] }>('GET', '/api/layout');
+    const layout = await api<{ floors: { rooms: { tables: { id: string; number: string; capacity: number; active: boolean }[] }[] }[] }>('GET', '/layout');
     return layout.floors.flatMap((f) => f.rooms.flatMap((r) => r.tables)).filter((x) => x.active)
       .map((x) => ({ tableId: x.id, number: x.number, capacity: x.capacity }));
   });
@@ -66,7 +66,7 @@ function BookDialog({ day, onClose }: { day: string; onClose(): void }) {
     const startsAt = new Date(`${day}T${f.time}:00`);
     const endsAt = new Date(startsAt.getTime() + Number(f.hours) * 3_600_000);
     const body = { customerName: f.customerName.trim(), phone: f.phone.trim() || null, partySize: Number(f.partySize), startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), tableIds: tables, note: f.note.trim() || null };
-    if (await run(() => api('POST', '/api/reservations', body), t('reservations.booked')) !== undefined) onClose();
+    if (await run(() => api('POST', '/reservations', body), t('reservations.booked')) !== undefined) onClose();
   };
   return (
     <Dialog title={t('reservations.new')} onClose={onClose} footer={

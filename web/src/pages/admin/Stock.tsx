@@ -39,8 +39,8 @@ export function Stock() {
 
 function Levels() {
   const { t, lang } = useI18n();
-  const levels = useLoad(() => api<Level[]>('GET', '/api/stock'));
-  const ingredients = useLoad(() => api<IngredientView[]>('GET', '/api/ingredients'));
+  const levels = useLoad(() => api<Level[]>('GET', '/stock'));
+  const ingredients = useLoad(() => api<IngredientView[]>('GET', '/ingredients'));
   const [action, setAction] = useState<{ kind: 'count' | 'loss' | 'production'; level?: Level } | null>(null);
   if (levels.error) return <LoadError error={levels.error} retry={levels.reload} />;
   if (!levels.data) return <Loading />;
@@ -122,7 +122,7 @@ function QuantityDialog({ kind, level, options, onClose }: {
 
 function Losses() {
   const { t, lang } = useI18n();
-  const losses = useLoad(() => api<LossView[]>('GET', '/api/losses/pending'));
+  const losses = useLoad(() => api<LossView[]>('GET', '/losses/pending'));
   const { run } = useAction();
   const [rejecting, setRejecting] = useState<LossView | null>(null);
   if (!losses.data) return <Loading />;
@@ -141,7 +141,7 @@ function Losses() {
               <td>{l.reason}</td>
               <td className="end">
                 <div className="row" style={{ justifyContent: 'flex-end' }}>
-                  <button className="btn small primary" onClick={() => run(() => api('POST', `/api/losses/${l.id}/confirm`), t('stock.lossConfirmed')).then(losses.reload)}>{t('common.confirm')}</button>
+                  <button className="btn small primary" onClick={() => run(() => api('POST', `/losses/${l.id}/confirm`), t('stock.lossConfirmed')).then(losses.reload)}>{t('common.confirm')}</button>
                   <button className="btn small danger" onClick={() => setRejecting(l)}>{t('stock.reject')}</button>
                 </div>
               </td>
@@ -150,18 +150,18 @@ function Losses() {
         </tbody>
       </table>
       {rejecting && <Confirm title={t('stock.rejectLoss')} needReason danger onClose={() => setRejecting(null)}
-        onConfirm={async (reason) => { await api('POST', `/api/losses/${rejecting.id}/reject`, { reason }); void losses.reload(); }} />}
+        onConfirm={async (reason) => { await api('POST', `/losses/${rejecting.id}/reject`, { reason }); void losses.reload(); }} />}
     </div>
   );
 }
 
 function Checks() {
   const { t, lang } = useI18n();
-  const due = useLoad(() => api<DueCheck[]>('GET', '/api/stock/checks/due'));
+  const due = useLoad(() => api<DueCheck[]>('GET', '/stock/checks/due'));
   const { run } = useAction();
   if (!due.data) return <Loading />;
   if (due.data.length === 0) return <Empty>{t('stock.noChecksDue')}</Empty>;
-  const record = (d: DueCheck, state: string) => run(() => api('POST', '/api/stock/checks', { ingredientId: d.ingredientId, state }), t('common.saved')).then(due.reload);
+  const record = (d: DueCheck, state: string) => run(() => api('POST', '/stock/checks', { ingredientId: d.ingredientId, state }), t('common.saved')).then(due.reload);
   return (
     <div className="stack">
       {due.data.map((d) => (
@@ -181,7 +181,7 @@ function Checks() {
 
 function Journal() {
   const { t, lang } = useI18n();
-  const moves = useLoad(() => api<Movement[]>('GET', '/api/stock/movements?limit=300'));
+  const moves = useLoad(() => api<Movement[]>('GET', '/stock/movements?limit=300'));
   if (!moves.data) return <Loading />;
   if (moves.data.length === 0) return <Empty>{t('stock.noMovements')}</Empty>;
   return (

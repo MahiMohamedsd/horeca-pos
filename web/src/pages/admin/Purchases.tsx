@@ -15,9 +15,9 @@ interface Purchase { id: string; number: number; supplierId: string; purchasedOn
 
 export function Purchases() {
   const { t, lang } = useI18n();
-  const suppliers = useLoad(() => api<Supplier[]>('GET', '/api/suppliers'));
-  const purchases = useLoad(() => api<Purchase[]>('GET', '/api/purchases'));
-  const ingredients = useLoad(() => api<IngredientView[]>('GET', '/api/ingredients'));
+  const suppliers = useLoad(() => api<Supplier[]>('GET', '/suppliers'));
+  const purchases = useLoad(() => api<Purchase[]>('GET', '/purchases'));
+  const ingredients = useLoad(() => api<IngredientView[]>('GET', '/ingredients'));
   const [dialog, setDialog] = useState<'purchase' | Supplier | 'supplier' | null>(null);
   if (suppliers.error) return <LoadError error={suppliers.error} retry={suppliers.reload} />;
   if (!suppliers.data || !purchases.data) return <Loading />;
@@ -75,7 +75,7 @@ function SupplierDialog({ value, onClose }: { value?: Supplier; onClose(): void 
   const [f, setF] = useState({ name: value?.name ?? '', phone: value?.phone ?? '', email: value?.email ?? '', address: value?.address ?? '', note: value?.note ?? '', active: value?.active ?? true });
   const save = async () => {
     const body = { ...f, name: f.name.trim() };
-    if (await run(() => value ? api('PATCH', `/api/suppliers/${value.id}`, body) : api('POST', '/api/suppliers', body), t('common.saved')) !== undefined) onClose();
+    if (await run(() => value ? api('PATCH', `/suppliers/${value.id}`, body) : api('POST', '/suppliers', body), t('common.saved')) !== undefined) onClose();
   };
   return (
     <Dialog title={value ? value.name : t('purchases.newSupplier')} onClose={onClose} footer={
@@ -108,7 +108,7 @@ function PurchaseDialog({ suppliers, ingredients, onClose }: { suppliers: Suppli
   const valid = supplierId && lines.length > 0 && lines.every((l) => l.ingredientId && n(l.quantity) > 0 && n(l.total) >= 0 && l.total !== '');
   const save = async () => {
     const body = { supplierId, purchasedOn, reference: reference.trim() || null, lines: lines.map((l) => ({ ingredientId: l.ingredientId, quantity: n(l.quantity), unit: l.unit, total: n(l.total) })) };
-    if (await run(() => api('POST', '/api/purchases', body), t('purchases.recorded')) !== undefined) onClose();
+    if (await run(() => api('POST', '/purchases', body), t('purchases.recorded')) !== undefined) onClose();
   };
   return (
     <Dialog wide title={t('purchases.new')} onClose={onClose} footer={

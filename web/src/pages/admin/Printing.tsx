@@ -18,9 +18,9 @@ interface Bridge { configured: boolean; online: boolean; lastSeenAt: string | nu
 
 export function Printing() {
   const { t, lang } = useI18n();
-  const printers = useLoad(() => api<Printer[]>('GET', '/api/printers'));
-  const bridge = useLoad(() => api<Bridge>('GET', '/api/print-bridge'));
-  const jobs = useLoad(() => api<Job[]>('GET', '/api/print-jobs/attention'));
+  const printers = useLoad(() => api<Printer[]>('GET', '/printers'));
+  const bridge = useLoad(() => api<Bridge>('GET', '/print-bridge'));
+  const jobs = useLoad(() => api<Job[]>('GET', '/print-jobs/attention'));
   useLive((n) => n.type === 'print' && void jobs.reload());
   const [editing, setEditing] = useState<Printer | 'new' | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export function Printing() {
         {bridge.data?.lastSeenAt && <span className="muted small">{t('printing.lastSeen')} {new Date(bridge.data.lastSeenAt).toLocaleString(lang === 'ar' ? 'ar-DZ' : lang)}</span>}
         <p className="muted small" style={{ margin: 0 }}>{t('printing.bridgeHint')}</p>
         <div><button className="btn" disabled={busy} onClick={async () => {
-          const r = await run(() => api<{ token: string }>('POST', '/api/print-bridge/token'));
+          const r = await run(() => api<{ token: string }>('POST', '/print-bridge/token'));
           if (r) { setToken(r.token); void bridge.reload(); }
         }}>{bridge.data?.configured ? t('printing.newToken') : t('printing.createToken')}</button></div>
         {token && <div className="alert warn stack tight"><b>{t('printing.tokenOnce')}</b><code className="num" style={{ wordBreak: 'break-all' }}>{token}</code></div>}
@@ -65,7 +65,7 @@ export function Printing() {
               <span className={`badge ${j.status === 'ERROR' ? 'bad' : 'warn'}`}>{t(`print.status.${j.status}`)}</span> <b>{t(`print.kind.${j.kind}`)}</b> · {name(j.printerId)}
               <div className="muted small">{new Date(j.createdAt).toLocaleTimeString(lang === 'ar' ? 'ar-DZ' : lang)} · {j.error ?? ''}</div>
             </div>
-            <button className="btn small primary" onClick={() => run(() => api('POST', `/api/print-jobs/${j.id}/retry`, {}), t('printing.retried')).then(jobs.reload)}>{t('printing.retry')}</button>
+            <button className="btn small primary" onClick={() => run(() => api('POST', `/print-jobs/${j.id}/retry`, {}), t('printing.retried')).then(jobs.reload)}>{t('printing.retry')}</button>
           </div>
         ))}
       </section>
@@ -80,7 +80,7 @@ function PrinterDialog({ value, onClose }: { value?: Printer; onClose(): void })
   const [f, setF] = useState({ name: value?.name ?? '', station: value?.station ?? 'KITCHEN', address: value?.address ?? '', active: value?.active ?? true });
   const save = async () => {
     const body = { ...f, name: f.name.trim(), address: f.address.trim() || null };
-    if (await run(() => value ? api('PATCH', `/api/printers/${value.id}`, body) : api('POST', '/api/printers', body), t('common.saved')) !== undefined) onClose();
+    if (await run(() => value ? api('PATCH', `/printers/${value.id}`, body) : api('POST', '/printers', body), t('common.saved')) !== undefined) onClose();
   };
   return (
     <Dialog title={value ? value.name : t('printing.newPrinter')} onClose={onClose} footer={

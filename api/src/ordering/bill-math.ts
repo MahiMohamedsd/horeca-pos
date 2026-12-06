@@ -65,7 +65,7 @@ export const balanceOf = (b: { total: Decimal | string; paidAmount: Decimal | st
 export function billView(bill: {
   id: string; number: number; channel: string; mode: string; status: string; subtotal: Decimal; discount: Decimal;
   total: Decimal; paidAmount: Decimal; refunded: Decimal; version: number; sessionId: string | null;
-  lines?: { id: string; itemName: string; variantName: string; quantity: number; cancelledQty: number; paidQty: number; unitPrice: Decimal; note: string | null; options: unknown }[];
+  lines?: { id: string; orderId?: string; itemName: string; variantName: string; quantity: number; cancelledQty: number; paidQty: number; unitPrice: Decimal; note: string | null; options: unknown }[];
 }) {
   return {
     id: bill.id,
@@ -81,6 +81,7 @@ export function billView(bill: {
     version: bill.version,
     lines: (bill.lines ?? []).map((l) => ({
       id: l.id,
+      orderId: l.orderId,
       item: l.itemName,
       variant: l.variantName,
       quantity: l.quantity,

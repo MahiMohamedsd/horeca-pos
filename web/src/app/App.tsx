@@ -1,20 +1,20 @@
 /**
  * Routes of the screens.
  *
- *   /login           sign-in for every role
+ *   /login           sign-in for every account
  *   /server          server app: floor plan, then one table
  *   /pos             cashier's till
  *   /admin/...       manager's back office
  *   /platform        Evolvit IT console
  *   /t/{qrToken}     customer's table page (public, no account)
  *
- * Staff routes require a session and the right role; the backend checks permissions again on
- * every call, so the routing only spares people screens they cannot use.
+ * One app for every profile (CDC v1.4): what a person sees follows their permissions. The API
+ * checks permissions again on every call, so the routing only spares people screens they cannot use.
  */
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Loading } from '../components/ui';
-import { homeOf, canCash, type Me } from '../lib/session';
+import { canCash, homeOf, managesRestaurant, takesOrders, type Me } from '../lib/session';
 import { Login } from '../pages/Login';
 import { AdminLayout } from '../pages/admin/AdminLayout';
 import { Partners, Promotions } from '../pages/admin/Commercial';
@@ -46,9 +46,9 @@ function Guard({ allow, children }: { allow(me: Me): boolean; children: ReactNod
   return <>{children}</>;
 }
 
-const takesOrders = (me: Me) => me.role === 'SERVER' || canCash(me);
-const manager = (me: Me) => me.role === 'MANAGER';
-const platform = (me: Me) => me.role === 'SUPER_ADMIN' || me.role === 'PLATFORM_SUPPORT';
+const manager = (me: Me) => !me.platform && managesRestaurant(me);
+const platform = (me: Me) => me.platform;
+const staff = (check: (me: Me) => boolean) => (me: Me) => !me.platform && check(me);
 
 function Home() {
   const { me, ready } = useAuth();
@@ -63,9 +63,9 @@ export function App() {
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
         <Route path="/t/:qrToken" element={<TablePage />} />
-        <Route path="/server" element={<Guard allow={takesOrders}><Floor /></Guard>} />
-        <Route path="/server/tables/:tableId" element={<Guard allow={takesOrders}><TableScreen /></Guard>} />
-        <Route path="/pos" element={<Guard allow={canCash}><Pos /></Guard>} />
+        <Route path="/server" element={<Guard allow={staff(takesOrders)}><Floor /></Guard>} />
+        <Route path="/server/tables/:tableId" element={<Guard allow={staff(takesOrders)}><TableScreen /></Guard>} />
+        <Route path="/pos" element={<Guard allow={staff(canCash)}><Pos /></Guard>} />
         <Route path="/platform" element={<Guard allow={platform}><Platform /></Guard>} />
         <Route path="/admin" element={<Guard allow={manager}><AdminLayout /></Guard>}>
           <Route index element={<Dashboard />} />

@@ -25,7 +25,7 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
 
   const load = useCallback(async () => {
     try {
-      const page = await api<{ unread: number; items: Item[] }>('GET', '/api/notifications?limit=30');
+      const page = await api<{ unread: number; items: Item[] }>('GET', '/notifications?limit=30');
       setUnread(page.unread);
       setItems(page.items);
     } catch {
@@ -65,7 +65,7 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
               className="btn ghost small"
               disabled={unread === 0}
               onClick={async () => {
-                await api('POST', '/api/notifications/read-all');
+                await api('POST', '/notifications/read-all');
                 void load();
               }}
             >
@@ -81,7 +81,7 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
                 style={{ justifyContent: 'flex-start', textAlign: 'start', whiteSpace: 'normal', height: 'auto', padding: 8, fontWeight: n.read ? 400 : 700 }}
                 onClick={async () => {
                   if (!n.read) {
-                    await api('POST', `/api/notifications/${n.id}/read`);
+                    await api('POST', `/notifications/${n.id}/read`);
                     void load();
                   }
                 }}

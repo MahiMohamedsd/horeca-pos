@@ -71,7 +71,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: 'ok
 
 function DashboardTab() {
   const { t } = useI18n();
-  const d = useLoad(() => api<Dashboard>('GET', '/api/platform/dashboard'));
+  const d = useLoad(() => api<Dashboard>('GET', '/platform/dashboard'));
   if (!d.data) return <Loading />;
   const x = d.data;
   return (
@@ -102,8 +102,8 @@ function DashboardTab() {
 function RestaurantsTab({ admin }: { admin: boolean }) {
   const { t } = useI18n();
   const when = useWhen();
-  const list = useLoad(() => api<Restaurant[]>('GET', '/api/platform/restaurants'));
-  const features = useLoad(() => api<Feature[]>('GET', '/api/platform/features'));
+  const list = useLoad(() => api<Restaurant[]>('GET', '/platform/restaurants'));
+  const features = useLoad(() => api<Feature[]>('GET', '/platform/features'));
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<Restaurant | null>(null);
   const [q, setQ] = useState('');
@@ -152,7 +152,7 @@ function LicencesTab() {
   const when = useWhen();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
-  const list = useLoad(() => api<LicenceLine[]>('GET', `/api/platform/licences?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`), [status, q]);
+  const list = useLoad(() => api<LicenceLine[]>('GET', `/platform/licences?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`), [status, q]);
   return (
     <div className="stack">
       <div className="row wrap">
@@ -186,11 +186,11 @@ function LicencesTab() {
 function IncidentsTab() {
   const { t } = useI18n();
   const when = useWhen();
-  const restaurants = useLoad(() => api<Restaurant[]>('GET', '/api/platform/restaurants'));
+  const restaurants = useLoad(() => api<Restaurant[]>('GET', '/platform/restaurants'));
   const today = new Date().toISOString().slice(0, 10);
   const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const [f, setF] = useState({ restaurantId: '', from: monthAgo, to: today });
-  const list = useLoad(() => api<Incident[]>('GET', `/api/platform/incidents?from=${f.from}&to=${f.to}${f.restaurantId ? `&restaurantId=${f.restaurantId}` : ''}`), [f.restaurantId, f.from, f.to]);
+  const list = useLoad(() => api<Incident[]>('GET', `/platform/incidents?from=${f.from}&to=${f.to}${f.restaurantId ? `&restaurantId=${f.restaurantId}` : ''}`), [f.restaurantId, f.from, f.to]);
   return (
     <div className="stack">
       <div className="row wrap" style={{ alignItems: 'flex-end' }}>
@@ -226,7 +226,7 @@ function IncidentsTab() {
 function JournalTab() {
   const { t } = useI18n();
   const when = useWhen();
-  const list = useLoad(() => api<AuditLine[]>('GET', '/api/platform/audit?limit=200'));
+  const list = useLoad(() => api<AuditLine[]>('GET', '/platform/audit?limit=200'));
   return !list.data ? <Loading /> : list.data.length === 0 ? <Empty>{t('platform.none')}</Empty> : (
     <div className="table-wrap">
       <table className="data">
@@ -251,7 +251,7 @@ function TeamTab() {
   const when = useWhen();
   const { me } = useAuth();
   const { busy, run } = useAction();
-  const list = useLoad(() => api<UserLine[]>('GET', '/api/platform/staff'));
+  const list = useLoad(() => api<UserLine[]>('GET', '/platform/staff'));
   const [adding, setAdding] = useState(false);
   const [f, setF] = useState({ username: '', fullName: '', password: '', role: 'PLATFORM_SUPPORT' });
   const [confirm, setConfirm] = useState<UserLine | null>(null);
@@ -278,7 +278,7 @@ function TeamTab() {
       {adding && (
         <Dialog title={t('platform.newMember')} onClose={() => setAdding(false)} footer={
           <><button className="btn" onClick={() => setAdding(false)}>{t('common.cancel')}</button><button className="btn primary" disabled={busy || !valid} onClick={async () => {
-            if (await run(() => api('POST', '/api/platform/staff', f), t('common.saved')) !== undefined) { setAdding(false); setF({ username: '', fullName: '', password: '', role: 'PLATFORM_SUPPORT' }); void list.reload(); }
+            if (await run(() => api('POST', '/platform/staff', f), t('common.saved')) !== undefined) { setAdding(false); setF({ username: '', fullName: '', password: '', role: 'PLATFORM_SUPPORT' }); void list.reload(); }
           }}>{t('common.save')}</button></>
         }>
           <div className="stack">
@@ -296,7 +296,7 @@ function TeamTab() {
         </Dialog>
       )}
       {confirm && <Confirm title={confirm.active ? t('platform.deactivate') : t('platform.activate')} danger={confirm.active} needReason onClose={() => setConfirm(null)}
-        onConfirm={async (reason) => { await api('POST', `/api/platform/staff/${confirm.id}/${confirm.active ? 'deactivate' : 'activate'}`, { reason }); await list.reload(); }} />}
+        onConfirm={async (reason) => { await api('POST', `/platform/staff/${confirm.id}/${confirm.active ? 'deactivate' : 'activate'}`, { reason }); await list.reload(); }} />}
     </div>
   );
 }
@@ -309,7 +309,7 @@ function CreateRestaurant({ onClose }: { onClose(): void }) {
   return (
     <Dialog title={t('platform.newRestaurant')} onClose={onClose} footer={
       <><button className="btn" onClick={onClose}>{t('common.cancel')}</button><button className="btn primary" disabled={busy || !valid} onClick={async () => {
-        if (await run(() => api('POST', '/api/platform/restaurants', f), t('common.saved')) !== undefined) onClose();
+        if (await run(() => api('POST', '/platform/restaurants', f), t('common.saved')) !== undefined) onClose();
       }}>{t('common.save')}</button></>
     }>
       <div className="stack">
@@ -338,9 +338,9 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
   const [until, setUntil] = useState(restaurant.licenceValidUntil ?? '');
   const [terms, setTerms] = useState({ kind: restaurant.licenceKind ?? 'STANDARD', price: restaurant.licencePrice == null ? '' : String(restaurant.licencePrice) });
   const [editSub, setEditSub] = useState<{ feature: string; status: string; startsOn: string; endsOn: string; price: string } | null>(null);
-  const sheet = useLoad(() => api<Sheet>('GET', `/api/platform/restaurants/${restaurant.id}/sheet`));
+  const sheet = useLoad(() => api<Sheet>('GET', `/platform/restaurants/${restaurant.id}/sheet`));
   const when = useWhen();
-  const refresh = async () => { setR(await api<Restaurant>('GET', `/api/platform/restaurants/${r.id}`)); void sheet.reload(); };
+  const refresh = async () => { setR(await api<Restaurant>('GET', `/platform/restaurants/${r.id}`)); void sheet.reload(); };
   const sub = (f: string) => r.subscriptions.find((s) => s.feature === f);
   return (
     <Dialog wide title={r.name} onClose={onClose}>
@@ -353,7 +353,7 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
           <>
             <div className="row wrap">
               <button className="btn" disabled={busy} onClick={async () => {
-                const c = await run(() => api<{ code: string; expiresAt: string }>('POST', `/api/platform/restaurants/${r.id}/activation-codes`, { validDays: 7 }));
+                const c = await run(() => api<{ code: string; expiresAt: string }>('POST', `/platform/restaurants/${r.id}/activation-codes`, { validDays: 7 }));
                 if (c) setCode(c);
               }}>{t('platform.issueCode')}</button>
               {r.status === 'ACTIVE'
@@ -371,7 +371,7 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
             )}
             <div className="row" style={{ alignItems: 'flex-end' }}>
               <Field label={t('platform.licenceUntil')}><input className="input" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
-              <button className="btn" disabled={busy} onClick={() => run(() => api('PUT', `/api/platform/restaurants/${r.id}/licence/validity`, { validUntil: until || null }), t('common.saved')).then(refresh)}>{t('common.save')}</button>
+              <button className="btn" disabled={busy} onClick={() => run(() => api('PUT', `/platform/restaurants/${r.id}/licence/validity`, { validUntil: until || null }), t('common.saved')).then(refresh)}>{t('common.save')}</button>
             </div>
           </>
         )}
@@ -388,7 +388,7 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
           {sheet.data?.licence && <span className="muted small num">{t('platform.reference')} {sheet.data.licence.reference}</span>}
           <Field label={t('platform.kind')}><input className="input" disabled={!admin} style={{ width: 160 }} value={terms.kind} onChange={(e) => setTerms({ ...terms, kind: e.target.value })} /></Field>
           <Field label={`${t('platform.price')} (DA)`}><input className="input" disabled={!admin} inputMode="decimal" style={{ width: 160 }} value={terms.price} onChange={(e) => setTerms({ ...terms, price: e.target.value })} /></Field>
-          {admin && <button className="btn" disabled={busy || !/^[A-Za-z0-9_-]{2,30}$/.test(terms.kind)} onClick={() => run(() => api('PUT', `/api/platform/restaurants/${r.id}/licence/terms`, { kind: terms.kind, price: terms.price.trim() ? parseAmount(terms.price) : null }), t('common.saved')).then(refresh)}>{t('common.save')}</button>}
+          {admin && <button className="btn" disabled={busy || !/^[A-Za-z0-9_-]{2,30}$/.test(terms.kind)} onClick={() => run(() => api('PUT', `/platform/restaurants/${r.id}/licence/terms`, { kind: terms.kind, price: terms.price.trim() ? parseAmount(terms.price) : null }), t('common.saved')).then(refresh)}>{t('common.save')}</button>}
         </div>
         <h3>{t('settings.features')}</h3>
         <div className="stack tight">
@@ -403,7 +403,7 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
                 <div className="row">
                 {admin && <button className="btn small ghost" onClick={() => setEditSub({ feature: f.code, status: s?.status ?? 'ACTIVE', startsOn: s?.startsOn ?? '', endsOn: s?.endsOn ?? '', price: s?.price == null ? '' : String(s.price) })}>{t('common.edit')}</button>}
                 {admin ? (
-                  <button className={`btn small${on ? ' selected' : ''}`} disabled={busy} onClick={() => run(() => api('PUT', `/api/platform/restaurants/${r.id}/subscriptions/${f.code}`, { status: on ? 'SUSPENDED' : 'ACTIVE' }), t('common.saved')).then(refresh)}>
+                  <button className={`btn small${on ? ' selected' : ''}`} disabled={busy} onClick={() => run(() => api('PUT', `/platform/restaurants/${r.id}/subscriptions/${f.code}`, { status: on ? 'SUSPENDED' : 'ACTIVE' }), t('common.saved')).then(refresh)}>
                     {on ? t('platform.featureOn') : t('platform.featureOff')}
                   </button>
                 ) : <span className={`badge ${on ? 'ok' : ''}`}>{on ? t('platform.featureOn') : t('platform.featureOff')}</span>}
@@ -441,7 +441,7 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
       {editSub && (
         <Dialog title={t(`feature.${editSub.feature}`)} onClose={() => setEditSub(null)} footer={
           <><button className="btn" onClick={() => setEditSub(null)}>{t('common.cancel')}</button><button className="btn primary" disabled={busy} onClick={async () => {
-            const done = await run(() => api('PUT', `/api/platform/restaurants/${r.id}/subscriptions/${editSub.feature}`, {
+            const done = await run(() => api('PUT', `/platform/restaurants/${r.id}/subscriptions/${editSub.feature}`, {
               status: editSub.status, startsOn: editSub.startsOn || null, endsOn: editSub.endsOn || null,
               price: editSub.price.trim() ? parseAmount(editSub.price) : null,
             }), t('common.saved'));
@@ -461,7 +461,7 @@ function RestaurantDialog({ restaurant, admin, features, onClose }: { restaurant
         </Dialog>
       )}
       {confirm && <Confirm title={confirm.title} danger={confirm.path.includes('suspend')} needReason onClose={() => setConfirm(null)}
-        onConfirm={async (reason) => { await api('POST', `/api/platform/restaurants/${r.id}/${confirm.path}`, { reason }); await refresh(); }} />}
+        onConfirm={async (reason) => { await api('POST', `/platform/restaurants/${r.id}/${confirm.path}`, { reason }); await refresh(); }} />}
     </Dialog>
   );
 }

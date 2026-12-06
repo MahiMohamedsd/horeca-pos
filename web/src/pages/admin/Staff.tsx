@@ -14,7 +14,7 @@ interface User { id: string; username: string; fullName: string; role: string; c
 export function Staff() {
   const { t } = useI18n();
   const { me } = useAuth();
-  const users = useLoad(() => api<User[]>('GET', '/api/users'));
+  const users = useLoad(() => api<User[]>('GET', '/users'));
   const [adding, setAdding] = useState(false);
   const [deactivating, setDeactivating] = useState<User | null>(null);
   const { run } = useAction();
@@ -37,7 +37,7 @@ export function Staff() {
                   <td className="end">
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
                       {u.role === 'MANAGER' && u.active && (
-                        <button className="btn ghost small" onClick={() => run(() => api('PUT', `/api/users/${u.id}/cashier`, { canCash: !u.canCash }), t('common.saved')).then(users.reload)}>
+                        <button className="btn ghost small" onClick={() => run(() => api('PUT', `/users/${u.id}/cashier`, { canCash: !u.canCash }), t('common.saved')).then(users.reload)}>
                           {u.canCash ? t('staff.removeTill') : t('staff.giveTill')}
                         </button>
                       )}
@@ -53,7 +53,7 @@ export function Staff() {
       {adding && <NewUser onClose={() => { setAdding(false); void users.reload(); }} />}
       {deactivating && <Confirm title={t('staff.deactivate')} danger message={t('staff.deactivateMessage', { name: deactivating.fullName })}
         onClose={() => setDeactivating(null)}
-        onConfirm={async () => { await api('POST', `/api/users/${deactivating.id}/deactivate`); void users.reload(); }} />}
+        onConfirm={async () => { await api('POST', `/users/${deactivating.id}/deactivate`); void users.reload(); }} />}
     </div>
   );
 }
@@ -64,7 +64,7 @@ function NewUser({ onClose }: { onClose(): void }) {
   const [f, setF] = useState({ fullName: '', username: '', password: '', role: 'SERVER' });
   const validUsername = /^[a-zA-Z0-9._-]{3,40}$/.test(f.username);
   const save = async () => {
-    if (await run(() => api('POST', '/api/users', { ...f, fullName: f.fullName.trim() }), t('staff.created')) !== undefined) onClose();
+    if (await run(() => api('POST', '/users', { ...f, fullName: f.fullName.trim() }), t('staff.created')) !== undefined) onClose();
   };
   return (
     <Dialog title={t('staff.new')} onClose={onClose} footer={

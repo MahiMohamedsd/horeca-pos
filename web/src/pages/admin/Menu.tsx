@@ -16,8 +16,8 @@ export const UNITS_FOR: Record<string, string[]> = { G: ['G', 'KG'], ML: ['ML', 
 
 export function Menu() {
   const { t } = useI18n();
-  const menu = useLoad(() => api<MenuCategory[]>('GET', '/api/menu'));
-  const printers = useLoad(() => api<Printer[]>('GET', '/api/printers'));
+  const menu = useLoad(() => api<MenuCategory[]>('GET', '/menu'));
+  const printers = useLoad(() => api<Printer[]>('GET', '/printers'));
   const [category, setCategory] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: 'category'; value?: MenuCategory } | { kind: 'item'; value?: MenuItem } | { kind: 'recipe'; item: MenuItem; variant: MenuVariant } | { kind: 'option'; item: MenuItem } | null>(null);
   const { run } = useAction();
@@ -63,7 +63,7 @@ export function Menu() {
                     {item.kind === 'DIRECT' && <span className="badge info">{t('menu.direct')}</span>}
                   </div>
                   <div className="row">
-                    <button className="btn small" onClick={() => run(() => api('PATCH', `/api/items/${item.id}`, { available: !item.available }).then(menu.reload))}>
+                    <button className="btn small" onClick={() => run(() => api('PATCH', `/items/${item.id}`, { available: !item.available }).then(menu.reload))}>
                       {item.available ? t('menu.markUnavailable') : t('menu.markAvailable')}
                     </button>
                     <button className="btn small" onClick={() => setDialog({ kind: 'option', item })}>{t('menu.addOption')}</button>
@@ -114,7 +114,7 @@ function CategoryDialog({ value, printers, onClose }: { value?: MenuCategory; pr
   const [active, setActive] = useState(value?.active ?? true);
   const save = async () => {
     const body = { name: name.trim(), printerId: printerId || null, clearPrinter: !printerId, active };
-    const ok = await run(() => value ? api('PATCH', `/api/categories/${value.id}`, body) : api('POST', '/api/categories', body), t('common.saved'));
+    const ok = await run(() => value ? api('PATCH', `/categories/${value.id}`, body) : api('POST', '/categories', body), t('common.saved'));
     if (ok !== undefined) onClose();
   };
   return (
@@ -138,7 +138,7 @@ function CategoryDialog({ value, printers, onClose }: { value?: MenuCategory; pr
 function ItemDialog({ value, categories, categoryId, onClose }: { value?: MenuItem; categories: MenuCategory[]; categoryId: string; onClose(): void }) {
   const { t } = useI18n();
   const { busy, run } = useAction();
-  const ingredients = useLoad(() => api<Ingredient[]>('GET', '/api/ingredients'));
+  const ingredients = useLoad(() => api<Ingredient[]>('GET', '/ingredients'));
   const [name, setName] = useState(value?.name ?? '');
   const [reference, setReference] = useState(value?.reference ?? '');
   const [description, setDescription] = useState(value?.description ?? '');
@@ -152,18 +152,18 @@ function ItemDialog({ value, categories, categoryId, onClose }: { value?: MenuIt
   const save = async () => {
     const ok = await run(async () => {
       if (!value) {
-        await api('POST', '/api/items', {
+        await api('POST', '/items', {
           categoryId: category, name: name.trim(), reference: reference.trim() || null, description: description.trim() || null, kind,
           directIngredientId: kind === 'DIRECT' ? directIngredientId : null,
           variants: variants.map((v) => ({ name: v.name.trim(), price: Number(v.price.replace(',', '.')) })),
         });
         return true;
       }
-      await api('PATCH', `/api/items/${value.id}`, { categoryId: category, name: name.trim(), reference: reference.trim() || null, description: description.trim() || null, active });
+      await api('PATCH', `/items/${value.id}`, { categoryId: category, name: name.trim(), reference: reference.trim() || null, description: description.trim() || null, active });
       for (const v of variants) {
         const body = { name: v.name.trim(), price: Number(v.price.replace(',', '.')), active: v.active };
-        if (v.id) await api('PATCH', `/api/variants/${v.id}`, body);
-        else await api('POST', `/api/items/${value.id}/variants`, body);
+        if (v.id) await api('PATCH', `/variants/${v.id}`, body);
+        else await api('POST', `/items/${value.id}/variants`, body);
       }
       return true;
     }, t('common.saved'));
@@ -230,7 +230,7 @@ export function RecipeDialog({ item, variant, onClose, subRecipe }: {
 }) {
   const { t } = useI18n();
   const { busy, run } = useAction();
-  const ingredients = useLoad(() => api<Ingredient[]>('GET', '/api/ingredients'));
+  const ingredients = useLoad(() => api<Ingredient[]>('GET', '/ingredients'));
   const initial = (variant?.recipe ?? subRecipe?.recipe ?? []).map((l) => ({ ingredientId: l.ingredientId, quantity: String(l.quantity), unit: l.unit, removable: l.removable }));
   const [lines, setLines] = useState(initial.length ? initial : [{ ingredientId: '', quantity: '', unit: 'G', removable: false }]);
   const [yieldQty, setYieldQty] = useState(subRecipe?.yieldQuantity ? String(subRecipe.yieldQuantity) : '');
@@ -240,8 +240,8 @@ export function RecipeDialog({ item, variant, onClose, subRecipe }: {
   const save = async () => {
     const body = { lines: lines.map((l) => ({ ingredientId: l.ingredientId, quantity: Number(l.quantity.replace(',', '.')), unit: l.unit, removable: l.removable })) };
     const ok = await run(() => subRecipe
-      ? api('PUT', `/api/ingredients/${subRecipe.id}/recipe`, { ...body, yieldQuantity: Number(yieldQty.replace(',', '.')), yieldUnit: subRecipe.baseUnit })
-      : api('PUT', `/api/variants/${variant!.id}/recipe`, body), t('menu.recipeSaved'));
+      ? api('PUT', `/ingredients/${subRecipe.id}/recipe`, { ...body, yieldQuantity: Number(yieldQty.replace(',', '.')), yieldUnit: subRecipe.baseUnit })
+      : api('PUT', `/variants/${variant!.id}/recipe`, body), t('menu.recipeSaved'));
     if (ok !== undefined) onClose();
   };
   const valid = lines.length > 0 && lines.every((l) => l.ingredientId && Number(l.quantity.replace(',', '.')) > 0) && (!subRecipe || Number(yieldQty.replace(',', '.')) > 0);
@@ -286,7 +286,7 @@ export function RecipeDialog({ item, variant, onClose, subRecipe }: {
 function OptionDialog({ item, onClose }: { item: MenuItem; onClose(): void }) {
   const { t } = useI18n();
   const { busy, run } = useAction();
-  const ingredients = useLoad(() => api<Ingredient[]>('GET', '/api/ingredients'));
+  const ingredients = useLoad(() => api<Ingredient[]>('GET', '/ingredients'));
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'ADD' | 'REMOVE'>('ADD');
   const [ingredientId, setIngredientId] = useState('');
@@ -295,7 +295,7 @@ function OptionDialog({ item, onClose }: { item: MenuItem; onClose(): void }) {
   const [price, setPrice] = useState('0');
   const base = ingredients.data?.find((i) => i.id === ingredientId)?.baseUnit ?? 'G';
   const save = async () => {
-    const ok = await run(() => api('POST', `/api/items/${item.id}/options`, {
+    const ok = await run(() => api('POST', `/items/${item.id}/options`, {
       name: name.trim(), kind, ingredientId: ingredientId || null,
       quantity: ingredientId && quantity ? Number(quantity.replace(',', '.')) : null, unit: ingredientId ? unit : null,
       priceDelta: Number(price.replace(',', '.')) || 0,

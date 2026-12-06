@@ -19,7 +19,7 @@ const rate = (kind: string, value: number, money: (v: number) => JSX.Element) =>
 
 export function Promotions() {
   const { t } = useI18n();
-  const promos = useLoad(() => api<Promo[]>('GET', '/api/promo-codes'));
+  const promos = useLoad(() => api<Promo[]>('GET', '/promo-codes'));
   const [editing, setEditing] = useState<Promo | 'new' | null>(null);
   return (
     <div className="stack">
@@ -57,7 +57,7 @@ function PromoDialog({ value, onClose }: { value?: Promo; onClose(): void }) {
   const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
   const save = async () => {
     const body = { code: f.code.trim().toUpperCase(), kind: f.kind, value: num(f.value), startsOn: f.startsOn || null, endsOn: f.endsOn || null, minAmount: num(f.minAmount), maxUses: num(f.maxUses), active: f.active };
-    if (await run(() => value ? api('PATCH', `/api/promo-codes/${value.id}`, body) : api('POST', '/api/promo-codes', body), t('common.saved')) !== undefined) onClose();
+    if (await run(() => value ? api('PATCH', `/promo-codes/${value.id}`, body) : api('POST', '/promo-codes', body), t('common.saved')) !== undefined) onClose();
   };
   const v = num(f.value);
   return (
@@ -84,11 +84,11 @@ function PromoDialog({ value, onClose }: { value?: Promo; onClose(): void }) {
 
 export function Partners() {
   const { t } = useI18n();
-  const partners = useLoad(() => api<Partner[]>('GET', '/api/partners'));
+  const partners = useLoad(() => api<Partner[]>('GET', '/partners'));
   const month = new Date().toISOString().slice(0, 7);
   const [from, setFrom] = useState(`${month}-01`);
   const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
-  const statements = useLoad(() => api<Statement[]>('GET', `/api/partner-statements?from=${from}&to=${to}`), [from, to]);
+  const statements = useLoad(() => api<Statement[]>('GET', `/partner-statements?from=${from}&to=${to}`), [from, to]);
   const [editing, setEditing] = useState<Partner | 'new' | null>(null);
   const [payout, setPayout] = useState<Partner | null>(null);
   return (
@@ -147,7 +147,7 @@ function PartnerDialog({ value, onClose }: { value?: Partner; onClose(): void })
   const [f, setF] = useState({ name: value?.name ?? '', code: value?.code ?? '', commissionKind: value?.commissionKind ?? 'PERCENT', commissionValue: value ? String(value.commissionValue) : '', active: value?.active ?? true });
   const save = async () => {
     const body = { ...f, name: f.name.trim(), code: f.code.trim(), commissionValue: Number(f.commissionValue.replace(',', '.')) };
-    if (await run(() => value ? api('PATCH', `/api/partners/${value.id}`, body) : api('POST', '/api/partners', body), t('common.saved')) !== undefined) onClose();
+    if (await run(() => value ? api('PATCH', `/partners/${value.id}`, body) : api('POST', '/partners', body), t('common.saved')) !== undefined) onClose();
   };
   return (
     <Dialog title={value ? value.name : t('partners.new')} onClose={onClose} footer={
@@ -174,7 +174,7 @@ function PayoutDialog({ partner, onClose }: { partner: Partner; onClose(): void 
   const amount = Number(f.amount.replace(',', '.'));
   const save = async () => {
     const body = { partnerId: partner.id, receivedOn: f.receivedOn, amount, reference: f.reference.trim() || null, periodFrom: f.periodFrom || null, periodTo: f.periodTo || null, note: f.note.trim() || null };
-    if (await run(() => api('POST', '/api/partner-payouts', body), t('common.saved')) !== undefined) onClose();
+    if (await run(() => api('POST', '/partner-payouts', body), t('common.saved')) !== undefined) onClose();
   };
   return (
     <Dialog title={t('partners.payoutFrom', { name: partner.name })} onClose={onClose} footer={

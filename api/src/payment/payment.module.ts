@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsIn, IsInt, IsNumberString, IsOptional, IsString, IsUrl, IsUUID, Length, MaxLength, Min, ValidateNested,
@@ -229,24 +229,32 @@ export class SimulatorController {
   ) {}
 
   @Get('checkout/:ref') @Public() @Header('Content-Type', 'text/html; charset=utf-8')
-  async page(@Param('ref') ref: string) {
+  async page(@Param('ref') ref: string, @Query('return') back?: string) {
     const p = await this.prisma.base.payment.findUnique({ where: { providerRef: ref } });
     if (!p) throw new DomainError('NOT_FOUND');
     const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     return `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Payment simulator</title></head>
 <body style="font-family:sans-serif;max-width:420px;margin:40px auto;text-align:center">
 <h2>Payment simulator</h2><p>Amount: <b>${esc(D(p.amount).toFixed(2))} DA</b></p><p>Status: ${esc(p.status)}</p>
-<form method="post" action="${esc(ref)}/complete?outcome=SUCCEEDED"><button style="padding:12px 24px">Pay</button></form><br>
-<form method="post" action="${esc(ref)}/complete?outcome=FAILED"><button style="padding:12px 24px">Decline</button></form>
+<form method="post" action="${esc(ref)}/complete?outcome=SUCCEEDED&amp;return=${esc(encodeURIComponent(back ?? ''))}"><button style="padding:12px 24px">Pay</button></form><br>
+<form method="post" action="${esc(ref)}/complete?outcome=FAILED&amp;return=${esc(encodeURIComponent(back ?? ''))}"><button style="padding:12px 24px">Decline</button></form>
 </body></html>`;
   }
 
+  /** Sends the signed webhook like a real provider would, then returns the customer to the restaurant page. */
   @Post('checkout/:ref/complete') @Public() @SkipLicence() @HttpCode(200)
-  async complete(@Param('ref') ref: string, @Query('outcome') outcome: string) {
+  async complete(@Param('ref') ref: string, @Query('outcome') outcome: string, @Res({ passthrough: true }) res: Response, @Query('return') back?: string) {
     const p = await this.prisma.base.payment.findUnique({ where: { providerRef: ref } });
     if (!p) throw new DomainError('NOT_FOUND');
     const body = JSON.stringify({ eventId: randomUUID(), providerRef: ref, outcome: outcome === 'FAILED' ? 'FAILED' : 'SUCCEEDED', amount: D(p.amount).toFixed(2) });
-    return this.payments.webhook('simulator', body, this.sim.sign(body));
+    const result = await this.payments.webhook('simulator', body, this.sim.sign(body));
+    const base = process.env.PUBLIC_URL ?? 'http://localhost:3000';
+    // Only back to our own site (no open redirect).
+    if (back && (back.startsWith(base) || back.startsWith('/'))) {
+      res.redirect(303, back);
+      return;
+    }
+    return result;
   }
 }
 

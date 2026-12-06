@@ -7,18 +7,9 @@ import { useState } from 'react';
 import { CashCounter } from '../../components/CashCounter';
 import { Dialog, Field, Money, useAction } from '../../components/ui';
 import { useI18n } from '../../i18n';
-import { api } from '../../lib/api';
+import { api, num } from '../../lib/api';
+import { methodKey, toPieces } from '../../lib/adapters';
 import { countTotal } from '../../lib/money';
-
-export interface RegisterSession {
-  id: string;
-  cashierId: string;
-  status: 'OPEN' | 'CLOSED';
-  openedAt: string;
-  openingTotal: number;
-  drawerTotal: number;
-  drawer: Record<string, number>;
-}
 
 interface Report {
   cashier: string;
@@ -33,6 +24,31 @@ interface Report {
   denominations: { value: string; expected: number; counted: number | null; difference: number | null }[];
 }
 
+/** Z report as the API returns it (CAI-08). */
+interface ApiZReport {
+  cashier?: string; opening: string; expected: string | null; counted: string | null; difference: string | null;
+  byMethod: { method: string; count: number; amount: string }[]; refunds: { count: number; amount: string };
+  movements: { kind: string; count: number; amount: string }[];
+  drawer: { value: number; quantity: number }[]; closingCount: Record<string, number> | null;
+}
+
+function toReport(z: ApiZReport): Report {
+  const moved = (k: string) => num(z.movements.find((m) => m.kind === k)?.amount);
+  const counted = z.closingCount ?? {};
+  const values = [...new Set([...z.drawer.map((d) => String(d.value)), ...Object.keys(counted)])].sort((a, b) => Number(b) - Number(a));
+  return {
+    cashier: z.cashier ?? '', openingTotal: num(z.opening),
+    payments: z.byMethod.map((p) => ({ method: methodKey(p.method), count: p.count, amount: num(p.amount) })),
+    cashIn: moved('CASH_IN'), cashOut: -moved('CASH_OUT'), refunds: num(z.refunds.amount),
+    expectedTotal: num(z.expected), countedTotal: num(z.counted), difference: num(z.difference),
+    denominations: values.map((v) => {
+      const expected = z.drawer.find((d) => String(d.value) === v)?.quantity ?? 0;
+      const c = counted[v] ?? 0;
+      return { value: v, expected, counted: c, difference: c - expected };
+    }),
+  };
+}
+
 export function OpenRegister({ onClose, onDone }: { onClose(): void; onDone(): void }) {
   const { t } = useI18n();
   const { busy, run } = useAction();
@@ -42,7 +58,7 @@ export function OpenRegister({ onClose, onDone }: { onClose(): void; onDone(): v
       <>
         <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={busy} onClick={async () => {
-          if (await run(() => api('POST', '/api/register/open', { counts }), t('register.opened'))) onDone();
+          if (await run(() => api('POST', '/register/open', { pieces: toPieces(counts) }), t('register.opened'))) onDone();
         }}>{t('register.openWith', { amount: countTotal(counts).toString() })}</button>
       </>
     }>
@@ -61,8 +77,8 @@ export function MoveCash({ direction, onClose, onDone }: { direction: 'in' | 'ou
     <Dialog title={t(direction === 'in' ? 'register.cashIn' : 'register.cashOut')} onClose={onClose} wide footer={
       <>
         <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn primary" disabled={busy || !reason.trim() || countTotal(counts) === 0} onClick={async () => {
-          if (await run(() => api('POST', `/api/register/cash-${direction}`, { counts, reason: reason.trim() }), t('common.saved'))) onDone();
+        <button className="btn primary" disabled={busy || reason.trim().length < 3 || countTotal(counts) === 0} onClick={async () => {
+          if (await run(() => api('POST', '/register/movements', { kind: direction === 'in' ? 'CASH_IN' : 'CASH_OUT', pieces: toPieces(counts), reason: reason.trim() }), t('common.saved'))) onDone();
         }}>{t('common.confirm')}</button>
       </>
     }>
@@ -126,7 +142,10 @@ export function CloseRegister({ onClose, onDone }: { onClose(): void; onDone(): 
       <>
         <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn primary" disabled={busy} onClick={async () => {
-          const r = await run(() => api<Report>('POST', '/api/register/close', { counts, note: note.trim() || null }));
+          const r = await run(async () => {
+            await api('POST', '/register/close/start', {}).catch(() => undefined);
+            return toReport(await api<ApiZReport>('POST', '/register/close', { pieces: toPieces(counts), ...(note.trim() ? { note: note.trim() } : {}) }));
+          });
           if (r) setReport(r);
         }}>{t('register.closeConfirm')}</button>
       </>

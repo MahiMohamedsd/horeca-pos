@@ -20,7 +20,7 @@ export function Expenses() {
   const { t } = useI18n();
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const { from, to } = monthBounds(month);
-  const list = useLoad(() => api<Expense[]>('GET', `/api/expenses?from=${from}&to=${to}`), [month]);
+  const list = useLoad(() => api<Expense[]>('GET', `/expenses?from=${from}&to=${to}`), [month]);
   const [adding, setAdding] = useState(false);
   const [voiding, setVoiding] = useState<Expense | null>(null);
   const total = (list.data ?? []).filter((e) => !e.voidedAt).reduce((s, e) => s + e.amount, 0);
@@ -54,7 +54,7 @@ export function Expenses() {
       )}
       {adding && <ExpenseDialog onClose={() => { setAdding(false); void list.reload(); }} />}
       {voiding && <Confirm title={t('expenses.void')} danger needReason onClose={() => setVoiding(null)}
-        onConfirm={async (reason) => { await api('POST', `/api/expenses/${voiding.id}/void`, { reason }); void list.reload(); }} />}
+        onConfirm={async (reason) => { await api('POST', `/expenses/${voiding.id}/void`, { reason }); void list.reload(); }} />}
     </div>
   );
 }
@@ -65,7 +65,7 @@ function ExpenseDialog({ onClose }: { onClose(): void }) {
   const [f, setF] = useState({ spentOn: new Date().toISOString().slice(0, 10), category: 'OTHER', kind: 'VARIABLE', amount: '', description: '', reference: '' });
   const amount = Number(f.amount.replace(',', '.'));
   const save = async () => {
-    if (await run(() => api('POST', '/api/expenses', { ...f, amount, description: f.description.trim(), reference: f.reference.trim() || null }), t('common.saved')) !== undefined) onClose();
+    if (await run(() => api('POST', '/expenses', { ...f, amount, description: f.description.trim(), reference: f.reference.trim() || null }), t('common.saved')) !== undefined) onClose();
   };
   return (
     <Dialog title={t('expenses.new')} onClose={onClose} footer={
