@@ -7,14 +7,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useLive } from '../lib/live';
 import { useI18n } from '../i18n';
-import { formatQty } from '../lib/money';
+import { formatMoney, formatQty } from '../lib/money';
+import { unitKey } from '../lib/units';
 
 interface Item {
   id: string;
   type: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
-  params: Record<string, string | number>;
-  createdAt: string;
+  params: Record<string, string | number> | null;
+  at: string;
   read: boolean;
 }
 
@@ -25,9 +26,9 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
 
   const load = useCallback(async () => {
     try {
-      const page = await api<{ unread: number; items: Item[] }>('GET', '/api/notifications?limit=30');
-      setUnread(page.unread);
-      setItems(page.items);
+      const list = await api<Item[]>('GET', '/notifications');
+      setUnread(list.filter((n) => !n.read).length);
+      setItems(list.slice(0, 30));
     } catch {
       /* the bell is secondary: never block a screen because of it */
     }
@@ -42,13 +43,12 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
 
   /** Words a notification in the reader's language from its type and parameters. */
   const text = (n: Item) => {
-    const p = n.params;
+    const p = n.params ?? {};
     return t(`notif.${n.type}`, {
       ingredient: String(p.ingredient ?? ''),
-      quantity: formatQty(p.quantity as number, lang),
-      available: formatQty(p.available as number, lang),
-      state: p.state ? t(`stock.state.${p.state}`) : '',
-      status: p.status ? t(`print.status.${p.status}`) : '',
+      quantity: p.quantity != null ? `${formatQty(Number(p.quantity), lang)} ${p.unit ? t(unitKey(String(p.unit))) : ''}`.trim() : '',
+      difference: p.difference != null ? formatMoney(Number(p.difference), lang) : '',
+      error: String(p.error ?? ''),
     });
   };
 
@@ -65,7 +65,8 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
               className="btn ghost small"
               disabled={unread === 0}
               onClick={async () => {
-                await api('POST', '/api/notifications/read-all');
+                // No bulk route: mark each unread one (there are at most a few dozen).
+                await Promise.all(items.filter((n) => !n.read).map((n) => api('POST', `/notifications/${n.id}/read`)));
                 void load();
               }}
             >
@@ -81,7 +82,7 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
                 style={{ justifyContent: 'flex-start', textAlign: 'start', whiteSpace: 'normal', height: 'auto', padding: 8, fontWeight: n.read ? 400 : 700 }}
                 onClick={async () => {
                   if (!n.read) {
-                    await api('POST', `/api/notifications/${n.id}/read`);
+                    await api('POST', `/notifications/${n.id}/read`);
                     void load();
                   }
                 }}
@@ -92,7 +93,7 @@ export function Notifications({ open, onToggle }: { open: boolean; onToggle(): v
                 <span className="grow">
                   {text(n)}
                   <br />
-                  <span className="muted small">{new Date(n.createdAt).toLocaleString(lang === 'ar' ? 'ar-DZ' : lang)}</span>
+                  <span className="muted small">{new Date(n.at).toLocaleString(lang === 'ar' ? 'ar-DZ' : lang)}</span>
                 </span>
               </button>
             ))}

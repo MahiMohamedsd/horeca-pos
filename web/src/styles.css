@@ -245,3 +245,4 @@ table.data tr.clickable:hover td { background: var(--surface-2); }
   .content { padding: 12px; }
   .page-head h1 { font-size: 1.15rem; }
 }
+.tone-ok { color: var(--ok); } .tone-bad { color: var(--bad); } .tone-warn { color: var(--warn, #b26b00); }

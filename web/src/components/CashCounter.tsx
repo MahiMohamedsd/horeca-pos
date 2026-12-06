@@ -9,7 +9,7 @@ import { countTotal } from '../lib/money';
 import { Money } from './ui';
 
 /** DZD notes and coins, largest first (mirrors Denominations.DZD on the backend). */
-export const DZD = ['2000', '1000', '500', '200', '100', '50', '20', '10', '5', '2', '1'];
+export const DZD = ['2000', '1000', '500', '200', '100', '50', '20', '10', '5'];
 
 export function CashCounter({ counts, onChange, typed }: {
   counts: Record<string, number>;

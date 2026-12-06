@@ -1,55 +1,62 @@
 /**
- * Live updates from the backend (Server-Sent Events).
+ * Live updates from the API (Socket.IO on /ws, design pack §10).
  *
- * The backend only sends short notices ("bill X changed"); screens then reload what they
- * show. A missed notice is therefore harmless: the next reload catches up. EventSource
- * reconnects by itself after a network cut; on every (re)connection the backend sends
- * "ready", which screens treat like a change so nothing stays stale after an outage.
+ * The API only sends short notices ("bill X changed"); screens then reload what they show.
+ * A missed notice is harmless: the next reload catches up. Socket.IO reconnects by itself; on
+ * every (re)connection a "ready" notice is raised so nothing stays stale after an outage.
  */
 import { useEffect, useRef } from 'react';
+import { io, type Socket } from 'socket.io-client';
 import { session } from './session';
 
 export interface Notice {
-  type: string;
+  type: 'ready' | 'bill' | 'order' | 'table' | 'payment' | 'print' | 'stock' | 'register' | 'notification' | 'permissions' | 'session';
   billId?: string | null;
   tableId?: string | null;
   orderId?: string | null;
-  jobId?: string | null;
+  paymentId?: string | null;
 }
 
-const STAFF_EVENTS = ['ready', 'bill', 'order', 'cancel', 'print', 'payment', 'notification'];
+/** API event name → kind of notice the screens react to. */
+const EVENTS: Record<string, Notice['type']> = {
+  'bill.updated': 'bill', 'order.submitted': 'order', 'table.status': 'table',
+  'payment.confirmed': 'payment', 'payment.failed': 'payment', 'print.failed': 'print',
+  'stock.alert': 'stock', 'stock.override': 'stock', 'register.opened': 'register', 'register.updated': 'register',
+  'register.closing': 'register', 'register.closed': 'register', 'notification.new': 'notification',
+  'permissions.changed': 'permissions', 'session.revoked': 'session', 'session.closed': 'table',
+};
 
-/** Subscribes to the restaurant's staff stream while the component is mounted. */
+function connect(auth: Record<string, string>, onNotice: (n: Notice) => void): Socket {
+  const socket = io({ path: '/ws', auth, transports: ['websocket', 'polling'] });
+  socket.on('connect', () => onNotice({ type: 'ready' }));
+  for (const [event, type] of Object.entries(EVENTS)) {
+    socket.on(event, (payload: Omit<Notice, 'type'> = {}) => onNotice({ ...payload, type }));
+  }
+  return socket;
+}
+
+/** Subscribes to the restaurant's staff events while the component is mounted. */
 export function useLive(onNotice: (n: Notice) => void): void {
   const handler = useRef(onNotice);
   handler.current = onNotice;
   useEffect(() => {
     const token = session.token();
     if (!token) return;
-    const source = new EventSource(`/api/events?access_token=${encodeURIComponent(token)}`);
-    const listener = (e: MessageEvent) => {
-      let data: Partial<Notice> = {};
-      try {
-        data = JSON.parse(e.data);
-      } catch {
-        /* "ready" carries an empty object */
-      }
-      handler.current({ ...data, type: e.type });
-    };
-    STAFF_EVENTS.forEach((t) => source.addEventListener(t, listener));
-    return () => source.close();
+    const socket = connect({ token }, (n) => {
+      if (n.type === 'session') session.clear();
+      handler.current(n);
+    });
+    return () => void socket.disconnect();
   }, []);
 }
 
-/** Subscribes to one bill's public stream (table QR page): no token, only that bill's notices. */
-export function useBillLive(sessionToken: string | null, onChange: () => void): void {
+/** Customer QR page: only the events of the current sitting (no account). */
+export function useBillLive(qrSession: string | null, onChange: () => void): void {
   const handler = useRef(onChange);
   handler.current = onChange;
   useEffect(() => {
-    if (!sessionToken) return;
-    const source = new EventSource(`/api/public/sessions/${encodeURIComponent(sessionToken)}/events`);
-    const listener = () => handler.current();
-    ['ready', 'bill', 'payment'].forEach((t) => source.addEventListener(t, listener));
-    return () => source.close();
-  }, [sessionToken]);
+    if (!qrSession) return;
+    const socket = connect({ qrSession }, () => handler.current());
+    return () => void socket.disconnect();
+  }, [qrSession]);
 }

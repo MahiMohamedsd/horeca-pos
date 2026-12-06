@@ -8,15 +8,15 @@ import { useNavigate } from 'react-router-dom';
 import { LoadError, Loading, Money, useLoad } from '../../components/ui';
 import { Shell } from '../../components/Shell';
 import { useI18n } from '../../i18n';
-import { api } from '../../lib/api';
+import { loadFloor } from '../../lib/adapters';
 import { useLive } from '../../lib/live';
 import type { TableStatus } from '../../lib/types';
 
 export function Floor() {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const floor = useLoad(() => api<TableStatus[]>('GET', '/api/floor'));
-  useLive((n) => ['ready', 'bill', 'order', 'cancel'].includes(n.type) && void floor.reload());
+  const floor = useLoad<TableStatus[]>(loadFloor);
+  useLive((n) => ['ready', 'bill', 'order', 'table', 'payment'].includes(n.type) && void floor.reload());
   const [room, setRoom] = useState<string | null>(null);
 
   const rooms = useMemo(() => {

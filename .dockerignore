@@ -1,0 +1,6 @@
+**/node_modules
+**/dist
+api/src/generated
+.git
+.env
+**/*.log

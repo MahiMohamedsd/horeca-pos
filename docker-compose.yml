@@ -1,14 +1,35 @@
-# Local PostgreSQL for development: docker compose up -d
+# Local or single-server run: PostgreSQL 16 + the HORECA POS image.
+# 1. cp .env.example .env and fill the secrets   2. docker compose up -d --build
+# 3. demo data (optional, empty database only): docker compose exec app node dist/scripts/seed.js
 services:
   db:
     image: postgres:16
     environment:
       POSTGRES_DB: horeca
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
+      POSTGRES_USER: horeca
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U horeca -d horeca"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://horeca:${POSTGRES_PASSWORD}@db:5432/horeca
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      PLATFORM_ADMIN_USERNAME: ${PLATFORM_ADMIN_USERNAME:-}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-simulator}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?set PAYMENT_WEBHOOK_SECRET in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
 volumes:
   pgdata:

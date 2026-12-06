@@ -1,0 +1,988 @@
+// HORECA POS data model (technical design pack §4).
+// Every business table carries restaurantId; global tables are Feature and Permission.
+// Money: Decimal(12,2). Quantities in the ingredient base unit: Decimal(14,3).
+// Nothing important is deleted: rows are deactivated, movements are corrected by new rows.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  moduleFormat = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── platform, licences, access ─────────────────────────────
+
+enum RestaurantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum LicenceStatus {
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+}
+
+enum CodeStatus {
+  NEW
+  USED
+  REVOKED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+model Restaurant {
+  id         String           @id @default(uuid())
+  name       String
+  address    String?
+  phone      String?
+  status     RestaurantStatus @default(ACTIVE)
+  timezone   String           @default("Africa/Algiers")
+  dayCutoff  String           @default("04:00")
+  currency   String           @default("DZD")
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  licences   Licence[]
+  users      User[]
+}
+
+model Licence {
+  id           String        @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
+  status       LicenceStatus @default(ACTIVE)
+  validUntil   DateTime
+  graceDays    Int           @default(15)
+  activatedAt  DateTime      @default(now())
+  codeId       String?       @unique
+  createdAt    DateTime      @default(now())
+
+  @@index([restaurantId, status])
+}
+
+model ActivationCode {
+  id           String     @id @default(uuid())
+  restaurantId String
+  codeHash     String     @unique
+  status       CodeStatus @default(NEW)
+  validMonths  Int        @default(12)
+  expiresAt    DateTime
+  attempts     Int        @default(0)
+  usedAt       DateTime?
+  usedById     String?
+  createdAt    DateTime   @default(now())
+  createdById  String
+
+  @@index([restaurantId, status])
+}
+
+model Feature {
+  code        String @id
+  name        String
+  description String?
+}
+
+model Subscription {
+  id           String             @id @default(uuid())
+  restaurantId String
+  featureCode  String
+  status       SubscriptionStatus @default(ACTIVE)
+  startsOn     DateTime           @db.Date
+  endsOn       DateTime           @db.Date
+  price        Decimal            @default(0) @db.Decimal(12, 2)
+  updatedAt    DateTime           @updatedAt
+
+  @@unique([restaurantId, featureCode])
+}
+
+model User {
+  id           String      @id @default(uuid())
+  restaurantId String? // null = Evolvit IT platform account
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id])
+  username     String      @unique
+  fullName     String
+  passwordHash String
+  pinHash      String?
+  presetId     String?
+  active       Boolean     @default(true)
+  failedLogins Int         @default(0)
+  lockedUntil  DateTime?
+  lastLoginAt  DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  permissions  UserPermission[]
+
+  @@index([restaurantId])
+}
+
+model Permission {
+  code   String @id // module.action, e.g. payments.refund
+  module String
+  action String
+  scope  String @default("RESTAURANT") // RESTAURANT | PLATFORM
+}
+
+model UserPermission {
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  permissionCode String
+  restaurantId   String?
+  grantedById    String?
+  grantedAt      DateTime @default(now())
+
+  @@id([userId, permissionCode])
+}
+
+model RolePreset {
+  id           String             @id @default(uuid())
+  restaurantId String
+  name         String
+  editable     Boolean            @default(true)
+  permissions  PresetPermission[]
+
+  @@unique([restaurantId, name])
+}
+
+model PresetPermission {
+  presetId       String
+  preset         RolePreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+  permissionCode String
+
+  @@id([presetId, permissionCode])
+}
+
+model Device {
+  id           String    @id @default(uuid())
+  restaurantId String
+  name         String
+  tokenHash    String    @unique
+  active       Boolean   @default(true)
+  lastSeenAt   DateTime?
+  createdAt    DateTime  @default(now())
+  createdById  String
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  deviceId  String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model AuditEvent {
+  id           String   @id @default(uuid())
+  at           DateTime @default(now())
+  restaurantId String?
+  actorId      String?
+  action       String
+  objectType   String?
+  objectId     String?
+  outcome      String   @default("OK")
+  reason       String?
+  details      Json?
+
+  @@index([restaurantId, at])
+}
+
+model IdempotencyRecord {
+  restaurantId String
+  key          String
+  scope        String // route, e.g. POST /orders
+  bodyHash     String
+  status       Int
+  response     Json
+  createdAt    DateTime @default(now())
+
+  @@id([restaurantId, key])
+}
+
+// ───────────────────────────── space ─────────────────────────────
+
+enum SessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum ReservationStatus {
+  BOOKED
+  SEATED
+  CANCELLED
+  NO_SHOW
+}
+
+model Floor {
+  id           String  @id @default(uuid())
+  restaurantId String
+  name         String
+  sort         Int     @default(0)
+  active       Boolean @default(true)
+  rooms        Room[]
+}
+
+model Room {
+  id           String        @id @default(uuid())
+  restaurantId String
+  floorId      String
+  floor        Floor         @relation(fields: [floorId], references: [id])
+  name         String
+  sort         Int           @default(0)
+  active       Boolean       @default(true)
+  tables       DiningTable[]
+}
+
+model DiningTable {
+  id           String         @id @default(uuid())
+  restaurantId String
+  roomId       String
+  room         Room           @relation(fields: [roomId], references: [id])
+  number       String
+  capacity     Int            @default(4)
+  qrToken      String         @unique // permanent QR sticker
+  active       Boolean        @default(true)
+  sessions     TableSession[]
+
+  @@unique([restaurantId, number])
+}
+
+model TableSession {
+  id           String        @id @default(uuid())
+  restaurantId String
+  tableId      String
+  table        DiningTable   @relation(fields: [tableId], references: [id])
+  qrSession    String        @unique // new for every sitting
+  status       SessionStatus @default(OPEN)
+  openedAt     DateTime      @default(now())
+  openedById   String
+  closedAt     DateTime?
+  closedById   String?
+  bills        Bill[]
+  // partial unique index (one OPEN sitting per table) is added in the migration SQL
+}
+
+model Reservation {
+  id           String             @id @default(uuid())
+  restaurantId String
+  customerName String
+  phone        String?
+  partySize    Int
+  startsAt     DateTime
+  endsAt       DateTime
+  holdMinutes  Int                @default(15)
+  wholeRoomId  String?
+  status       ReservationStatus  @default(BOOKED)
+  note         String?
+  createdAt    DateTime           @default(now())
+  createdById  String
+  tables       ReservationTable[]
+
+  @@index([restaurantId, startsAt])
+}
+
+model ReservationTable {
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  tableId       String
+
+  @@id([reservationId, tableId])
+}
+
+// ───────────────────────────── catalogue and recipes ─────────────────────────────
+
+enum ItemKind {
+  SIMPLE // resale item linked to one ingredient (a can of soda)
+  RECIPE // prepared from a recipe
+}
+
+enum Tracking {
+  AUTO   // deducted by recipe at each sale, can block a sale
+  MANUAL // checked by hand (napkins, oil), never blocks a sale
+}
+
+enum OptionKind {
+  ADD
+  REMOVE
+}
+
+model Printer {
+  id           String  @id @default(uuid())
+  restaurantId String
+  name         String
+  station      String // KITCHEN | BAR | CASH
+  address      String // ip:9100
+  active       Boolean @default(true)
+}
+
+model Category {
+  id           String     @id @default(uuid())
+  restaurantId String
+  name         String
+  sort         Int        @default(0)
+  printerId    String?
+  active       Boolean    @default(true)
+  items        MenuItem[]
+}
+
+model MenuItem {
+  id           String        @id @default(uuid())
+  restaurantId String
+  categoryId   String
+  category     Category      @relation(fields: [categoryId], references: [id])
+  name         String
+  kind         ItemKind      @default(RECIPE)
+  description  String?
+  available    Boolean       @default(true)
+  active       Boolean       @default(true)
+  variants     ItemVariant[]
+  options      ItemOption[]
+}
+
+model ItemVariant {
+  id           String          @id @default(uuid())
+  restaurantId String
+  itemId       String
+  item         MenuItem        @relation(fields: [itemId], references: [id])
+  name         String
+  price        Decimal         @db.Decimal(12, 2)
+  sort         Int             @default(0)
+  active       Boolean         @default(true)
+  recipes      RecipeVersion[]
+}
+
+model ItemOption {
+  id           String     @id @default(uuid())
+  restaurantId String
+  itemId       String
+  item         MenuItem   @relation(fields: [itemId], references: [id])
+  name         String
+  kind         OptionKind
+  ingredientId String?
+  quantity     Decimal    @default(0) @db.Decimal(14, 3)
+  priceDelta   Decimal    @default(0) @db.Decimal(12, 2)
+  active       Boolean    @default(true)
+}
+
+model Ingredient {
+  id           String    @id @default(uuid())
+  restaurantId String
+  name         String
+  baseUnit     String // g | ml | unit
+  tracking     Tracking  @default(AUTO)
+  avgCost      Decimal   @default(0) @db.Decimal(14, 4) // per base unit, weighted average
+  lowThreshold Decimal?  @db.Decimal(14, 3)
+  isSubRecipe  Boolean   @default(false)
+  active       Boolean   @default(true)
+  level        StockLevel?
+
+  @@unique([restaurantId, name])
+}
+
+model RecipeVersion {
+  id           String       @id @default(uuid())
+  restaurantId String
+  variantId    String? // recipe of a sold variant
+  variant      ItemVariant? @relation(fields: [variantId], references: [id])
+  ingredientId String? // or recipe of a sub-recipe ingredient (dough)
+  version      Int
+  yieldQty     Decimal      @default(1) @db.Decimal(14, 3)
+  current      Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  createdById  String
+  lines        RecipeLine[]
+}
+
+model RecipeLine {
+  id              String        @id @default(uuid())
+  recipeVersionId String
+  recipeVersion   RecipeVersion @relation(fields: [recipeVersionId], references: [id], onDelete: Cascade)
+  ingredientId    String
+  quantity        Decimal       @db.Decimal(14, 3)
+  removable       Boolean       @default(false)
+}
+
+// ───────────────────────────── bills, orders ─────────────────────────────
+
+enum Channel {
+  TABLE
+  TAKEAWAY
+  PHONE
+  WHATSAPP
+  PLATFORM
+}
+
+enum BillMode {
+  ITEMS
+  AMOUNT
+}
+
+enum BillStatus {
+  OPEN
+  PARTLY_PAID_ITEMS
+  PARTLY_PAID_AMOUNT
+  PAID
+  CLOSED
+  CLOSED_WITH_LOSS
+}
+
+enum OrderStatus {
+  SUBMITTED
+  CANCELLED
+}
+
+model Counter {
+  restaurantId String
+  name         String
+  value        Int    @default(0)
+
+  @@id([restaurantId, name])
+}
+
+model Bill {
+  id           String        @id @default(uuid())
+  restaurantId String
+  number       Int
+  channel      Channel       @default(TABLE)
+  sessionId    String?
+  session      TableSession? @relation(fields: [sessionId], references: [id])
+  partnerId    String?
+  mode         BillMode      @default(ITEMS)
+  status       BillStatus    @default(OPEN)
+  subtotal     Decimal       @default(0) @db.Decimal(12, 2)
+  discount     Decimal       @default(0) @db.Decimal(12, 2)
+  total        Decimal       @default(0) @db.Decimal(12, 2)
+  paidAmount   Decimal       @default(0) @db.Decimal(12, 2)
+  refunded     Decimal       @default(0) @db.Decimal(12, 2)
+  unpaidLoss   Decimal       @default(0) @db.Decimal(12, 2)
+  promoCodeId  String?
+  openedAt     DateTime      @default(now())
+  openedById   String
+  closedAt     DateTime?
+  version      Int           @default(0)
+  orders       Order[]
+  lines        OrderLine[]
+  payments     Payment[]
+
+  @@unique([restaurantId, number])
+  @@index([restaurantId, status])
+}
+
+model Order {
+  id           String      @id @default(uuid())
+  restaurantId String
+  billId       String
+  bill         Bill        @relation(fields: [billId], references: [id])
+  number       Int
+  serverId     String
+  requestId    String
+  status       OrderStatus @default(SUBMITTED)
+  submittedAt  DateTime    @default(now())
+  version      Int         @default(0)
+  lines        OrderLine[]
+
+  @@unique([restaurantId, requestId])
+  @@unique([restaurantId, number])
+}
+
+model OrderLine {
+  id              String   @id @default(uuid())
+  restaurantId    String
+  orderId         String
+  order           Order    @relation(fields: [orderId], references: [id])
+  billId          String
+  bill            Bill     @relation(fields: [billId], references: [id])
+  itemId          String
+  variantId       String
+  recipeVersionId String?
+  categoryId      String
+  itemName        String
+  variantName     String
+  quantity        Int
+  cancelledQty    Int      @default(0)
+  paidQty         Int      @default(0)
+  unitPrice       Decimal  @db.Decimal(12, 2) // price incl. options, frozen at sale
+  unitCost        Decimal  @default(0) @db.Decimal(12, 4)
+  note            String?
+  options         Json? // [{optionId, name, kind, priceDelta}]
+  createdAt       DateTime @default(now())
+
+  @@index([billId])
+}
+
+model OrderEvent {
+  id           String   @id @default(uuid())
+  restaurantId String
+  billId       String
+  orderId      String?
+  lineId       String?
+  at           DateTime @default(now())
+  actorId      String
+  kind         String // SUBMITTED | ADDED | CANCELLED | TRANSFERRED | MERGED
+  detail       Json?
+
+  @@index([billId])
+}
+
+// ───────────────────────────── stock ─────────────────────────────
+
+enum MovementKind {
+  IN
+  SALE
+  RETURN
+  PRODUCTION_IN
+  PRODUCTION_OUT
+  LOSS
+  CORRECTION
+}
+
+enum TaskStatus {
+  OPEN
+  RESOLVED
+}
+
+enum LossStatus {
+  DECLARED
+  CONFIRMED
+  REJECTED
+}
+
+model StockLevel {
+  ingredientId String     @id
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  restaurantId String
+  quantity     Decimal    @default(0) @db.Decimal(14, 3) // may go below 0 only through an override
+}
+
+model StockMovement {
+  id           String       @id @default(uuid())
+  restaurantId String
+  ingredientId String
+  quantity     Decimal      @db.Decimal(14, 3) // + in, - out
+  kind         MovementKind
+  unitCost     Decimal      @default(0) @db.Decimal(14, 4)
+  refType      String?
+  refId        String?
+  note         String?
+  at           DateTime     @default(now())
+  actorId      String
+
+  @@index([restaurantId, ingredientId, at])
+}
+
+model StockOverride {
+  id           String     @id @default(uuid())
+  restaurantId String
+  tokenHash    String     @unique
+  ingredientIds String[]
+  reason       String
+  approvedById String
+  createdAt    DateTime   @default(now())
+  expiresAt    DateTime
+  usedAt       DateTime?
+  orderId      String?
+  task         TaskStatus @default(OPEN)
+  resolvedAt   DateTime?
+
+  @@index([restaurantId, task])
+}
+
+model StockCheck {
+  id           String   @id @default(uuid())
+  restaurantId String
+  ingredientId String
+  state        String // OK | LOW | OUT
+  quantity     Decimal? @db.Decimal(14, 3)
+  note         String?
+  checkedAt    DateTime @default(now())
+  checkedById  String
+}
+
+model Inventory {
+  id           String          @id @default(uuid())
+  restaurantId String
+  number       Int
+  takenAt      DateTime        @default(now())
+  takenById    String
+  note         String?
+  valueGap     Decimal         @default(0) @db.Decimal(12, 2)
+  lines        InventoryLine[]
+}
+
+model InventoryLine {
+  inventoryId  String
+  inventory    Inventory @relation(fields: [inventoryId], references: [id])
+  ingredientId String
+  expected     Decimal   @db.Decimal(14, 3)
+  counted      Decimal   @db.Decimal(14, 3)
+  difference   Decimal   @db.Decimal(14, 3)
+  value        Decimal   @db.Decimal(12, 2)
+  reason       String?
+
+  @@id([inventoryId, ingredientId])
+}
+
+model Loss {
+  id           String     @id @default(uuid())
+  restaurantId String
+  status       LossStatus @default(DECLARED)
+  origin       String // CANCELLED_PREPARED | BREAKAGE | EXPIRED | OTHER
+  orderLineId  String?
+  ingredientId String?
+  description  String
+  quantity     Decimal?   @db.Decimal(14, 3)
+  value        Decimal    @default(0) @db.Decimal(12, 2)
+  reason       String?
+  declaredById String
+  declaredAt   DateTime   @default(now())
+  decidedById  String?
+  decidedAt    DateTime?
+}
+
+model Supplier {
+  id           String  @id @default(uuid())
+  restaurantId String
+  name         String
+  phone        String?
+  email        String?
+  address      String?
+  note         String?
+  active       Boolean @default(true)
+}
+
+model Purchase {
+  id           String         @id @default(uuid())
+  restaurantId String
+  number       Int
+  supplierId   String?
+  purchasedOn  DateTime       @db.Date
+  reference    String?
+  total        Decimal        @db.Decimal(12, 2)
+  paid         Boolean        @default(true)
+  note         String?
+  requestId    String
+  createdAt    DateTime       @default(now())
+  createdById  String
+  lines        PurchaseLine[]
+
+  @@unique([restaurantId, requestId])
+}
+
+model PurchaseLine {
+  id           String   @id @default(uuid())
+  purchaseId   String
+  purchase     Purchase @relation(fields: [purchaseId], references: [id])
+  ingredientId String
+  quantity     Decimal  @db.Decimal(14, 3) // in base unit
+  enteredQty   Decimal  @db.Decimal(14, 3)
+  enteredUnit  String
+  unitCost     Decimal  @db.Decimal(14, 4) // per base unit
+  lineTotal    Decimal  @db.Decimal(12, 2)
+}
+
+// ───────────────────────────── printing ─────────────────────────────
+
+enum PrintStatus {
+  QUEUED
+  CLAIMED
+  PRINTED
+  FAILED
+}
+
+model PrintBridge {
+  restaurantId String    @id
+  tokenHash    String    @unique
+  createdAt    DateTime  @default(now())
+  createdById  String
+  lastSeenAt   DateTime?
+}
+
+model PrintJob {
+  id           String      @id @default(uuid())
+  restaurantId String
+  printerId    String?
+  kind         String // KITCHEN | DIFF | RECEIPT | CLOSING
+  refType      String?
+  refId        String?
+  copyNumber   Int         @default(0)
+  status       PrintStatus @default(QUEUED)
+  content      String // plain text lines, rendered to ESC/POS by the bridge
+  attempts     Int         @default(0)
+  error        String?
+  createdAt    DateTime    @default(now())
+  createdById  String?
+  claimedAt    DateTime?
+  finishedAt   DateTime?
+
+  @@index([restaurantId, status])
+}
+
+// ───────────────────────────── payments, refunds ─────────────────────────────
+
+enum PayMethod {
+  CASH
+  CARD_TPE
+  ONLINE_QR
+  PARTNER
+}
+
+enum PayStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+model Payment {
+  id                String              @id @default(uuid())
+  restaurantId      String
+  billId            String
+  bill              Bill                @relation(fields: [billId], references: [id])
+  number            Int
+  method            PayMethod
+  mode              BillMode
+  status            PayStatus
+  amount            Decimal             @db.Decimal(12, 2)
+  requestId         String
+  providerRef       String?             @unique
+  registerSessionId String?
+  partnerId         String?
+  takenById         String?
+  createdAt         DateTime            @default(now())
+  confirmedAt       DateTime?
+  failedReason      String?
+  needsReconcile    Boolean             @default(false)
+  intendedLines     Json? // ITEMS mode for online payments: [{lineId, units}]
+  allocations       PaymentAllocation[]
+
+  @@unique([restaurantId, requestId])
+  @@unique([restaurantId, number])
+  @@index([billId])
+}
+
+model PaymentAllocation {
+  paymentId   String
+  payment     Payment @relation(fields: [paymentId], references: [id])
+  lineId      String
+  units       Int
+  grossAmount Decimal @db.Decimal(12, 2)
+
+  @@id([paymentId, lineId])
+}
+
+model Refund {
+  id                String   @id @default(uuid())
+  restaurantId      String
+  paymentId         String
+  billId            String
+  amount            Decimal  @db.Decimal(12, 2)
+  reason            String
+  requestId         String
+  approvedById      String
+  registerSessionId String?
+  at                DateTime @default(now())
+  actorId           String
+
+  @@unique([restaurantId, requestId])
+}
+
+model WebhookEvent {
+  provider   String
+  eventId    String
+  receivedAt DateTime @default(now())
+  payload    Json
+
+  @@id([provider, eventId])
+}
+
+model PromoCode {
+  id           String    @id @default(uuid())
+  restaurantId String
+  code         String
+  kind         String // PERCENT | AMOUNT
+  value        Decimal   @db.Decimal(12, 2)
+  startsOn     DateTime? @db.Date
+  endsOn       DateTime? @db.Date
+  minAmount    Decimal?  @db.Decimal(12, 2)
+  maxUses      Int?
+  uses         Int       @default(0)
+  active       Boolean   @default(true)
+
+  @@unique([restaurantId, code])
+}
+
+model Partner {
+  id              String  @id @default(uuid())
+  restaurantId    String
+  name            String
+  code            String
+  commissionKind  String // PERCENT | AMOUNT
+  commissionValue Decimal @db.Decimal(12, 2)
+  active          Boolean @default(true)
+
+  @@unique([restaurantId, code])
+}
+
+model PartnerPayout {
+  id           String   @id @default(uuid())
+  restaurantId String
+  partnerId    String
+  receivedOn   DateTime @db.Date
+  amount       Decimal  @db.Decimal(12, 2)
+  reference    String?
+  periodFrom   DateTime @db.Date
+  periodTo     DateTime @db.Date
+  note         String?
+  createdAt    DateTime @default(now())
+  createdById  String
+}
+
+model Expense {
+  id           String    @id @default(uuid())
+  restaurantId String
+  spentOn      DateTime  @db.Date
+  category     String
+  amount       Decimal   @db.Decimal(12, 2)
+  description  String?
+  reference    String?
+  createdAt    DateTime  @default(now())
+  createdById  String
+  voidedAt     DateTime?
+  voidedById   String?
+  voidReason   String?
+}
+
+// ───────────────────────────── till (cash) ─────────────────────────────
+
+enum RegisterStatus {
+  OPEN
+  CLOSING
+  CLOSED
+}
+
+enum CashKind {
+  OPENING
+  SALE
+  REFUND
+  CASH_IN
+  CASH_OUT
+  INTERVENTION
+}
+
+model RegisterSession {
+  id            String         @id @default(uuid())
+  restaurantId  String
+  cashierId     String
+  status        RegisterStatus @default(OPEN)
+  openedAt      DateTime       @default(now())
+  closedAt      DateTime?
+  openingTotal  Decimal        @db.Decimal(12, 2)
+  expectedTotal Decimal?       @db.Decimal(12, 2)
+  countedTotal  Decimal?       @db.Decimal(12, 2)
+  difference    Decimal?       @db.Decimal(12, 2)
+  closingCount  Json?
+  note          String?
+  pieces        Denomination[]
+  // partial unique index (one OPEN/CLOSING session per restaurant) is added in the migration SQL
+}
+
+model Denomination {
+  sessionId String
+  session   RegisterSession @relation(fields: [sessionId], references: [id])
+  value     Int // in DA: 2000, 1000, 500, 200, 100, 50, 20, 10, 5
+  quantity  Int // pieces in the drawer now, never below zero (CHECK in migration)
+
+  @@id([sessionId, value])
+}
+
+model CashMovement {
+  id           String          @id @default(uuid())
+  restaurantId String
+  sessionId    String
+  kind         CashKind
+  amount       Decimal         @db.Decimal(12, 2) // effect on the drawer (+/-)
+  received     Decimal?        @db.Decimal(12, 2)
+  change       Decimal?        @db.Decimal(12, 2)
+  paymentId    String?
+  refundId     String?
+  reason       String?
+  approvedById String?
+  at           DateTime        @default(now())
+  actorId      String
+  pieces       MovementPiece[]
+
+  @@index([sessionId])
+}
+
+model MovementPiece {
+  movementId String
+  movement   CashMovement @relation(fields: [movementId], references: [id])
+  value      Int
+  direction  String // IN | OUT
+  quantity   Int
+
+  @@id([movementId, value, direction])
+}
+
+model CashPreview {
+  id           String   @id @default(uuid())
+  restaurantId String
+  billId       String
+  sessionId    String
+  amount       Decimal  @db.Decimal(12, 2)
+  mode         BillMode
+  lines        Json?
+  received     Json // {value: qty}
+  change       Json? // {value: qty} or null when impossible
+  changeAmount Decimal  @db.Decimal(12, 2)
+  resolution   String? // set by a manager intervention
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  usedAt       DateTime?
+}
+
+model CashIntervention {
+  id           String   @id @default(uuid())
+  restaurantId String
+  previewId    String
+  managerId    String
+  resolution   String // CUSTOMER_EXACT | OUTSIDE_CHANGE | CANCEL
+  reason       String
+  at           DateTime @default(now())
+}
+
+// ───────────────────────────── notifications ─────────────────────────────
+
+model Notification {
+  id           String             @id @default(uuid())
+  restaurantId String
+  type         String
+  severity     String             @default("INFO")
+  audience     String // permission code that can see it, e.g. stock.override
+  params       Json?
+  refType      String?
+  refId        String?
+  dedupKey     String?
+  createdAt    DateTime           @default(now())
+  reads        NotificationRead[]
+
+  @@index([restaurantId, createdAt])
+}
+
+model NotificationRead {
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id])
+  userId         String
+  readAt         DateTime     @default(now())
+
+  @@id([notificationId, userId])
+}

@@ -82,20 +82,31 @@ async function api(path, init = {}) {
   return res.status === 204 ? null : res.json();
 }
 
+/** Tells the cloud how a job ended: /done, or /failed with the reason (the manager is alerted). */
 async function report(id, printed, error) {
-  await api(`/api/bridge/jobs/${id}/result`, { method: 'POST', body: JSON.stringify({ printed, error }) });
+  if (printed) await api(`/api/v1/bridge/jobs/${id}/done`, { method: 'POST', body: '{}' });
+  else await api(`/api/v1/bridge/jobs/${id}/failed`, { method: 'POST', body: JSON.stringify({ error: String(error || 'Unknown error').slice(0, 300) }) });
+}
+
+/** "I am alive" every 30 s, so the manager sees when the bridge PC is off. */
+let lastBeat = 0;
+async function heartbeat() {
+  if (Date.now() - lastBeat < 30_000) return;
+  lastBeat = Date.now();
+  await api('/api/v1/bridge/heartbeat', { method: 'POST', body: '{}' }).catch(() => {});
 }
 
 /** One poll: claim jobs, print them in order, report each result. */
 async function tick() {
-  const jobs = await api('/api/bridge/jobs?max=10');
+  await heartbeat();
+  const jobs = await api('/api/v1/bridge/jobs?max=10');
   for (const job of jobs) {
     try {
       await sendToPrinter(job.printerAddress, encode(job.content));
       await report(job.id, true, null);
       log(`printed ${job.kind} on ${job.printerName}`);
     } catch (e) {
-      // If even the report fails, the cloud marks the job UNKNOWN after a minute.
+      // If even the report fails, the cloud marks the job FAILED after 30 s and alerts the manager.
       await report(job.id, false, e.message).catch(() => {});
       log(`failed ${job.kind} on ${job.printerName}: ${e.message}`);
     }

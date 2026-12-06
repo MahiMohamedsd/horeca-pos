@@ -14,6 +14,7 @@ import { Shell } from '../../components/Shell';
 import { Confirm, LoadError, Loading, Money, useAction, useLoad, useToast } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { api, ApiError, requestId } from '../../lib/api';
+import { loadBill, loadFloor, loadMenu, releaseTable, submitOrder } from '../../lib/adapters';
 import { useLive } from '../../lib/live';
 import type { BillView, DraftLine, MenuCategory, TableStatus } from '../../lib/types';
 import { formatQty } from '../../lib/money';
@@ -25,11 +26,11 @@ export function TableScreen() {
   const navigate = useNavigate();
   const { busy, run } = useAction();
 
-  const menu = useLoad(() => api<MenuCategory[]>('GET', '/api/menu'));
+  const menu = useLoad<MenuCategory[]>(loadMenu);
   const state = useLoad(async () => {
-    const floor = await api<TableStatus[]>('GET', '/api/floor');
+    const floor: TableStatus[] = await loadFloor();
     const table = floor.find((x) => x.tableId === tableId) ?? null;
-    const bill = table?.billId ? await api<BillView>('GET', `/api/bills/${table.billId}`) : null;
+    const bill: BillView | null = table?.billId ? await loadBill(table.billId) : null;
     return { table, bill };
   }, [tableId]);
   useLive((n) => (n.type === 'ready' || n.tableId === tableId || (state.data?.bill && n.billId === state.data.bill.id)) && void state.reload());
@@ -42,15 +43,15 @@ export function TableScreen() {
   const send = async () => {
     setShortage(null);
     try {
-      await api<BillView>('POST', '/api/orders', { requestId: draftId, tableId, lines: toOrderLines(draft) });
+      await submitOrder({ tableId, billId: state.data?.bill?.id }, toOrderLines(draft), draftId);
       toast(t('order.sent'), 'ok');
       setDraft([]);
       setDraftId(requestId());
       void state.reload();
     } catch (e) {
       if (e instanceof ApiError && e.code === 'STOCK_INSUFFICIENT') {
-        const list = (e.details.shortages as { ingredient: string; available: number }[] | undefined) ?? [];
-        setShortage(list.map((s) => t('order.shortageItem', { ingredient: s.ingredient, available: formatQty(s.available, lang) })).join(' · '));
+        const list = (e.details.missing as { ingredient: string; available: string; unit: string }[] | undefined) ?? [];
+        setShortage(list.map((s) => t('order.shortageItem', { ingredient: s.ingredient, available: `${formatQty(Number(s.available), lang)} ${s.unit}` })).join(' · '));
         // The order was refused as a whole: a corrected draft is a new request.
         setDraftId(requestId());
       } else if (e instanceof ApiError && e.code !== 'NETWORK') {
@@ -76,7 +77,7 @@ export function TableScreen() {
         </div>
         {bill && (
           <div className="row wrap">
-            <button className="btn" disabled={busy} onClick={() => run(() => api('POST', `/api/bills/${bill.id}/print`), t('bill.printSent'))}>
+            <button className="btn" disabled={busy} onClick={() => run(() => api('POST', `/bills/${bill.id}/print`), t('bill.printSent'))}>
               {t('bill.print')}
             </button>
             {bill.settled && <button className="btn primary" onClick={() => setFreeing(true)}>{t('bill.free')}</button>}
@@ -111,7 +112,7 @@ export function TableScreen() {
         <Confirm title={t('bill.freeTitle')} message={t('bill.freeMessage', { n: table?.number ?? '' })}
           onClose={() => setFreeing(false)}
           onConfirm={async () => {
-            await api('POST', `/api/bills/${bill.id}/free`, {});
+            await releaseTable(tableId);
             toast(t('bill.freed'), 'ok');
             navigate('/server');
           }} />

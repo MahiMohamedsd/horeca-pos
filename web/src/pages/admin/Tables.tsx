@@ -13,6 +13,18 @@ interface TableView { id: string; roomId: string; number: string; capacity: numb
 interface RoomView { id: string; name: string; active: boolean; capacity: number; tables: TableView[] }
 interface FloorView { id: string; name: string; active: boolean; capacity: number; rooms: RoomView[] }
 interface Layout { capacity: number; floors: FloorView[] }
+type ApiFloor = Omit<FloorView, 'capacity' | 'rooms'> & { rooms: (Omit<RoomView, 'capacity'>)[] };
+
+/** GET /layout gives floors → rooms → tables; seat counts are added up here (active tables only). */
+async function loadLayout(): Promise<Layout> {
+  const floors = await api<ApiFloor[]>('GET', '/layout');
+  const seats = (ts: TableView[]) => ts.filter((x) => x.active).reduce((n, x) => n + x.capacity, 0);
+  const out = floors.map((f) => {
+    const rooms = f.rooms.map((r) => ({ ...r, capacity: r.active ? seats(r.tables) : 0 }));
+    return { ...f, rooms, capacity: f.active ? rooms.reduce((n, r) => n + r.capacity, 0) : 0 };
+  });
+  return { floors: out, capacity: out.reduce((n, f) => n + f.capacity, 0) };
+}
 
 type Edit =
   | { kind: 'floor'; value?: FloorView }
@@ -21,7 +33,7 @@ type Edit =
 
 export function Tables() {
   const { t } = useI18n();
-  const layout = useLoad(() => api<Layout>('GET', '/api/layout'));
+  const layout = useLoad(loadLayout);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [qr, setQr] = useState<TableView[] | null>(null);
   if (layout.error) return <LoadError error={layout.error} retry={layout.reload} />;
@@ -88,11 +100,11 @@ function EditDialog({ edit, rooms, onClose }: { edit: Edit; rooms: RoomView[]; o
   const save = async () => {
     const call = () => {
       switch (edit.kind) {
-        case 'floor': return v ? api('PATCH', `/api/floors/${v.id}`, { name: name.trim(), active }) : api('POST', '/api/floors', { name: name.trim() });
-        case 'room': return v ? api('PATCH', `/api/rooms/${v.id}`, { name: name.trim(), active }) : api('POST', '/api/rooms', { floorId: edit.floorId, name: name.trim() });
+        case 'floor': return v ? api('PATCH', `/floors/${v.id}`, { name: name.trim(), active }) : api('POST', '/floors', { name: name.trim() });
+        case 'room': return v ? api('PATCH', `/rooms/${v.id}`, { name: name.trim(), active }) : api('POST', '/rooms', { floorId: edit.floorId, name: name.trim() });
         case 'table': return v
-          ? api('PATCH', `/api/tables/${v.id}`, { number: name.trim(), capacity: Number(capacity), roomId, active })
-          : api('POST', '/api/tables', { roomId: edit.roomId, number: name.trim(), capacity: Number(capacity) });
+          ? api('PATCH', `/tables/${v.id}`, { number: name.trim(), capacity: Number(capacity), roomId, active })
+          : api('POST', '/tables', { roomId: edit.roomId, number: name.trim(), capacity: Number(capacity) });
       }
     };
     if (await run(call, t('common.saved')) !== undefined) onClose();
@@ -103,10 +115,10 @@ function EditDialog({ edit, rooms, onClose }: { edit: Edit; rooms: RoomView[]; o
       <><button className="btn" onClick={onClose}>{t('common.cancel')}</button><button className="btn primary" disabled={busy || !name.trim() || (edit.kind === 'table' && !(Number(capacity) >= 1))} onClick={save}>{t('common.save')}</button></>
     }>
       <div className="stack">
-        <Field label={edit.kind === 'table' ? t('tables.number') : t('common.name')}><input className="input" maxLength={edit.kind === 'table' ? 20 : 80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label={edit.kind === 'table' ? t('tables.number') : t('common.name')}><input className="input" maxLength={edit.kind === 'table' ? 10 : 60} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         {edit.kind === 'table' && (
           <>
-            <Field label={t('tables.capacity')}><input className="input num" type="number" min={1} max={100} value={capacity} onChange={(e) => setCapacity(e.target.value)} /></Field>
+            <Field label={t('tables.capacity')}><input className="input num" type="number" min={1} max={50} value={capacity} onChange={(e) => setCapacity(e.target.value)} /></Field>
             {v && <Field label={t('tables.room')}><select className="input" value={roomId} onChange={(e) => setRoomId(e.target.value)}>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Field>}
           </>
         )}
@@ -125,8 +137,8 @@ function QrSheet({ tables, onClose }: { tables: TableView[]; onClose(): void }) 
     void (async () => {
       const out = [];
       for (const x of tables) {
-        const q = await api<{ number: string; content: string }>('GET', `/api/tables/${x.id}/qr`);
-        out.push({ number: q.number, url: q.content, image: await QRCode.toDataURL(q.content, { margin: 1, width: 360, errorCorrectionLevel: 'M' }) });
+        const q = await api<{ number: string; url: string }>('GET', `/tables/${x.id}/qr`);
+        out.push({ number: q.number, url: q.url, image: await QRCode.toDataURL(q.url, { margin: 1, width: 360, errorCorrectionLevel: 'M' }) });
       }
       if (live) setCodes(out);
     })();

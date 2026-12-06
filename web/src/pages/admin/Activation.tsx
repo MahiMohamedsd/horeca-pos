@@ -10,10 +10,11 @@ import { api } from '../../lib/api';
 
 export function Activation() {
   const { t } = useI18n();
-  const { restaurant, refreshRestaurant } = useAuth();
+  const { restaurant, refreshRestaurant, can } = useAuth();
   const { busy, run } = useAction();
   const [code, setCode] = useState('');
-  if (!restaurant || restaurant.licenceStatus !== 'NOT_ACTIVATED') return null;
+  // Shown while the licence does not allow changes (never activated or expired), to whoever may activate it.
+  if (!restaurant || restaurant.writable || !can('licence.activate')) return null;
   return (
     <div className="card stack" style={{ marginBottom: 16 }}>
       <h2>{t('activation.title')}</h2>
@@ -21,7 +22,7 @@ export function Activation() {
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <Field label={t('activation.code')}><input className="input num" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
         <button className="btn primary" disabled={busy || !code.trim()} onClick={async () => {
-          if (await run(() => api('POST', '/api/activation', { code: code.trim() }), t('activation.done')) !== undefined) await refreshRestaurant();
+          if (await run(() => api('POST', '/licence/activate', { code: code.trim().toUpperCase() }), t('activation.done')) !== undefined) await refreshRestaurant();
         }}>{t('activation.activate')}</button>
       </div>
     </div>

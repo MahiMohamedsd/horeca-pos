@@ -6,18 +6,18 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../app/auth';
 import { LANGS, useI18n, type Lang } from '../i18n';
-import { canCash } from '../lib/session';
+import { canCash, managesRestaurant, takesOrders } from '../lib/session';
 import { Notifications } from './Notifications';
 
 export function Shell({ children, full }: { children: ReactNode; full?: boolean }) {
-  const { me, restaurant, signOut, has } = useAuth();
+  const { me, restaurant, signOut } = useAuth();
   const { t, lang, setLang } = useI18n();
   const navigate = useNavigate();
   const [bell, setBell] = useState(false);
   if (!me) return null;
-  const manager = me.role === 'MANAGER';
-  const name = restaurant?.settings.name ?? restaurant?.name ?? 'HORECA POS';
-  const logo = restaurant?.settings.logoUrl;
+  const manager = !me.platform && managesRestaurant(me);
+  const name = restaurant?.name ?? 'HORECA POS';
+  const logo: string | undefined = undefined;
 
   return (
     <div className="shell">
@@ -27,13 +27,11 @@ export function Shell({ children, full }: { children: ReactNode; full?: boolean 
           <span className="grow" style={{ whiteSpace: 'nowrap' }}>{name}</span>
         </div>
         <nav className="grow" aria-label={t('nav.sections')}>
-          {(me.role === 'SERVER' || canCash(me)) && <NavLink to="/server">{t('nav.server')}</NavLink>}
+          {takesOrders(me) && <NavLink to="/server">{t('nav.server')}</NavLink>}
           {canCash(me) && <NavLink to="/pos">{t('nav.pos')}</NavLink>}
           {manager && <NavLink to="/admin">{t('nav.admin')}</NavLink>}
         </nav>
-        {has('NOTIFICATIONS') && (
-          <Notifications open={bell} onToggle={() => setBell((b) => !b)} />
-        )}
+        {!me.platform && <Notifications open={bell} onToggle={() => setBell((b) => !b)} />}
         <select
           className="input"
           style={{ width: 'auto', minHeight: 36 }}
@@ -47,7 +45,7 @@ export function Shell({ children, full }: { children: ReactNode; full?: boolean 
         </select>
         <button
           className="btn ghost small"
-          title={me.fullName || me.username}
+          title={me.user.fullName || me.user.username}
           onClick={() => {
             signOut();
             navigate('/login');
