@@ -8,6 +8,9 @@ import { CatalogModule } from './catalog/catalog.module.js';
 import { StockModule } from './stock/stock.module.js';
 import { PrintingModule } from './printing/printing.module.js';
 import { OrderingModule } from './ordering/ordering.module.js';
+import { PaymentModule } from './payment/payment.module.js';
+import { ReportingModule } from './reporting/reporting.module.js';
+import { BackOfficeModule } from './backoffice/backoffice.module.js';
 import { AuditInterceptor } from './common/audit.js';
 import { CommonModule } from './common/common.module.js';
 import { Public } from './common/decorators.js';
@@ -28,7 +31,7 @@ class HealthController {
  * JWT → tenant (in JwtAuthGuard) → licence & option → permission.
  */
 @Module({
-  imports: [CommonModule, AuthModule, AccessModule, PlatformModule, SpaceModule, CatalogModule, StockModule, PrintingModule, OrderingModule],
+  imports: [CommonModule, AuthModule, AccessModule, PlatformModule, SpaceModule, CatalogModule, StockModule, PrintingModule, OrderingModule, PaymentModule, ReportingModule, BackOfficeModule],
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
