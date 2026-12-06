@@ -41,7 +41,7 @@ export function Staff() {
                           {u.canCash ? t('staff.removeTill') : t('staff.giveTill')}
                         </button>
                       )}
-                      {u.active && u.id !== me?.userId && <button className="btn ghost small danger" onClick={() => setDeactivating(u)}>{t('staff.deactivate')}</button>}
+                      {u.active && u.id !== me?.user.id && <button className="btn ghost small danger" onClick={() => setDeactivating(u)}>{t('staff.deactivate')}</button>}
                     </div>
                   </td>
                 </tr>

@@ -41,7 +41,7 @@ const licenceBadge = (s: string) => (s === 'ACTIVE' ? 'ok' : s === 'SUSPENDED' |
 export function Platform() {
   const { t } = useI18n();
   const { me } = useAuth();
-  const admin = me?.role === 'SUPER_ADMIN';
+  const admin = !!me?.permissions.includes('platform.team');
   const [tab, setTab] = useState<Tab>('dashboard');
   const tabs: Tab[] = admin ? ['dashboard', 'restaurants', 'licences', 'incidents', 'journal', 'team'] : ['dashboard', 'restaurants', 'licences', 'incidents', 'journal'];
   return (
@@ -268,7 +268,7 @@ function TeamTab() {
                 <tr key={u.id}>
                   <td>{u.fullName}</td><td className="num">{u.username}</td><td>{t(`role.${u.role}`)}</td><td className="small num">{when(u.lastLoginAt)}</td>
                   <td><span className={`badge ${u.active ? 'ok' : ''}`}>{u.active ? t('common.active') : t('common.inactive')}</span></td>
-                  <td>{u.id !== me?.userId && <button className={`btn small${u.active ? ' danger' : ''}`} onClick={() => setConfirm(u)}>{u.active ? t('platform.deactivate') : t('platform.activate')}</button>}</td>
+                  <td>{u.id !== me?.user.id && <button className={`btn small${u.active ? ' danger' : ''}`} onClick={() => setConfirm(u)}>{u.active ? t('platform.deactivate') : t('platform.activate')}</button>}</td>
                 </tr>
               ))}
             </tbody>
