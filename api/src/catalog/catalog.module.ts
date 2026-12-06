@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { PartialType } from '@nestjs/mapped-types';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumberString, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateNested,
@@ -42,6 +43,7 @@ class ItemDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => VariantDto) variants?: VariantDto[];
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => OptionDto) options?: OptionDto[];
 }
+class UpdateItemDto extends PartialType(ItemDto) {}
 class IngredientDto {
   @IsString() @Length(1, 80) name: string;
   @IsIn(BASE_UNITS as unknown as string[]) baseUnit: string;
@@ -51,6 +53,8 @@ class IngredientDto {
   @IsOptional() @IsBoolean() isSubRecipe?: boolean;
   @IsOptional() @IsBoolean() active?: boolean;
 }
+class UpdateIngredientDto extends PartialType(IngredientDto) {}
+class UpdateCategoryDto extends PartialType(CategoryDto) {}
 class RecipeLineDto {
   @IsUUID() ingredientId: string;
   @IsNumberString() quantity: string;
@@ -95,7 +99,7 @@ export class CatalogService {
   createCategory(restaurantId: string, dto: CategoryDto) {
     return this.prisma.db.category.create({ data: { restaurantId, name: dto.name, sort: dto.sort ?? 0, printerId: dto.printerId } });
   }
-  updateCategory(id: string, dto: CategoryDto) {
+  updateCategory(id: string, dto: Partial<CategoryDto>) {
     return this.prisma.db.category.update({ where: { id }, data: dto });
   }
 
@@ -135,6 +139,75 @@ export class CatalogService {
 
   ingredients() {
     return this.prisma.db.ingredient.findMany({ orderBy: { name: 'asc' }, include: { level: true } });
+  }
+
+  /**
+   * Full catalogue for the back office: inactive rows included, each variant with its current
+   * recipe (in the ingredient base unit), material cost and margin (CAT-01..07).
+   */
+  async catalogue() {
+    const [cats, ings, recipes] = await Promise.all([
+      this.prisma.db.category.findMany({
+        orderBy: [{ sort: 'asc' }, { name: 'asc' }],
+        include: { items: { orderBy: { name: 'asc' }, include: { variants: { orderBy: { sort: 'asc' } }, options: true } } },
+      }),
+      this.prisma.db.ingredient.findMany(),
+      this.prisma.db.recipeVersion.findMany({ where: { current: true }, include: { lines: true } }),
+    ]);
+    const ing = new Map(ings.map((i) => [i.id, i]));
+    const byVariant = new Map(recipes.filter((r) => r.variantId).map((r) => [r.variantId!, r]));
+    const costOf = (r: (typeof recipes)[number]) =>
+      r.lines.reduce((acc, l) => acc.plus(D(l.quantity).times(ing.get(l.ingredientId)?.avgCost ?? 0)), new Decimal(0)).div(r.yieldQty);
+    return cats.map((c) => ({
+      id: c.id, name: c.name, sort: c.sort, printerId: c.printerId, active: c.active,
+      items: c.items.map((it) => ({
+        id: it.id, categoryId: it.categoryId, name: it.name, description: it.description, kind: it.kind,
+        available: it.available, active: it.active,
+        variants: it.variants.map((v) => {
+          const r = byVariant.get(v.id);
+          const cost = r ? money(costOf(r)) : null;
+          return {
+            id: v.id, name: v.name, price: D(v.price).toFixed(2), active: v.active, sort: v.sort,
+            recipeVersion: r?.version ?? null,
+            recipe: (r?.lines ?? []).map((l) => ({
+              ingredientId: l.ingredientId, ingredient: ing.get(l.ingredientId)?.name ?? '?', unit: ing.get(l.ingredientId)?.baseUnit ?? 'unit',
+              quantity: D(l.quantity).toString(), removable: l.removable,
+            })),
+            cost: cost?.toFixed(2) ?? null, margin: cost ? D(v.price).minus(cost).toFixed(2) : null,
+          };
+        }),
+        options: it.options.map((o) => ({
+          id: o.id, name: o.name, kind: o.kind, ingredientId: o.ingredientId, quantity: D(o.quantity).toString(),
+          priceDelta: D(o.priceDelta).toFixed(2), active: o.active,
+        })),
+      })),
+    }));
+  }
+
+  /** Purchase prices paid for one ingredient, newest first (STK-03: weighted average comes from these). */
+  async priceHistory(ingredientId: string) {
+    await this.prisma.db.ingredient.findUniqueOrThrow({ where: { id: ingredientId } }); // tenant check: lines carry no restaurantId
+    const rows = await this.prisma.db.purchaseLine.findMany({
+      where: { ingredientId },
+      include: { purchase: true },
+      orderBy: [{ purchase: { purchasedOn: 'desc' } }, { purchase: { createdAt: 'desc' } }],
+      take: 50,
+    });
+    const suppliers = await this.prisma.db.supplier.findMany({ where: { id: { in: rows.map((r) => r.purchase.supplierId).filter((x): x is string => !!x) } } });
+    return rows.map((r) => ({
+      purchasedOn: r.purchase.purchasedOn.toISOString().slice(0, 10),
+      supplier: suppliers.find((s) => s.id === r.purchase.supplierId)?.name ?? null,
+      quantity: D(r.quantity).toString(), unitCost: D(r.unitCost).toString(),
+    }));
+  }
+
+  /** Current recipe of each sub-recipe ingredient (dough...), keyed by ingredient id. */
+  async subRecipes() {
+    const rows = await this.prisma.db.recipeVersion.findMany({ where: { current: true, ingredientId: { not: null } }, include: { lines: true } });
+    return rows.map((r) => ({
+      ingredientId: r.ingredientId, version: r.version, yieldQty: D(r.yieldQty).toString(),
+      lines: r.lines.map((l) => ({ ingredientId: l.ingredientId, quantity: D(l.quantity).toString() })),
+    }));
   }
 
   async createIngredient(restaurantId: string, dto: IngredientDto) {
@@ -225,15 +298,22 @@ export class CatalogController {
   @Get('menu') @RequirePermission('orders.create')
   menu() { return this.catalog.menu(); }
 
+  @Get('catalog') @RequirePermission('catalog.manage')
+  catalogue() { return this.catalog.catalogue(); }
+  @Get('ingredients/:id/price-history') @RequirePermission('purchases.manage')
+  priceHistory(@Param('id', ParseUUIDPipe) id: string) { return this.catalog.priceHistory(id); }
+  @Get('sub-recipes') @RequirePermission('catalog.manage')
+  subRecipes() { return this.catalog.subRecipes(); }
+
   @Post('categories') @RequirePermission('catalog.manage')
   createCategory(@RestaurantId() rid: string, @Body() dto: CategoryDto) { return this.catalog.createCategory(rid, dto); }
   @Patch('categories/:id') @RequirePermission('catalog.manage')
-  updateCategory(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CategoryDto) { return this.catalog.updateCategory(id, dto); }
+  updateCategory(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCategoryDto) { return this.catalog.updateCategory(id, dto); }
 
   @Post('items') @RequirePermission('catalog.manage')
   createItem(@RestaurantId() rid: string, @Body() dto: ItemDto) { return this.catalog.createItem(rid, dto); }
   @Patch('items/:id') @RequirePermission('catalog.manage')
-  updateItem(@RestaurantId() rid: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ItemDto) { return this.catalog.updateItem(rid, id, dto); }
+  updateItem(@RestaurantId() rid: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateItemDto) { return this.catalog.updateItem(rid, id, dto); }
   @Get('items/:id/cost') @RequirePermission('catalog.view_cost')
   cost(@Param('id', ParseUUIDPipe) id: string) { return this.catalog.cost(id); }
 
@@ -242,7 +322,7 @@ export class CatalogController {
   @Post('ingredients') @RequirePermission('catalog.manage')
   createIngredient(@RestaurantId() rid: string, @Body() dto: IngredientDto) { return this.catalog.createIngredient(rid, dto); }
   @Patch('ingredients/:id') @RequirePermission('catalog.manage')
-  updateIngredient(@Param('id', ParseUUIDPipe) id: string, @Body() dto: IngredientDto) { return this.catalog.updateIngredient(id, dto); }
+  updateIngredient(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIngredientDto) { return this.catalog.updateIngredient(id, dto); }
 
   @Put('variants/:id/recipe') @RequirePermission('catalog.manage')
   variantRecipe(@RestaurantId() rid: string, @CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RecipeDto) {

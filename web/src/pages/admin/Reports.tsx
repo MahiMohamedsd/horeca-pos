@@ -11,49 +11,67 @@ import { Field, LoadError, Loading, useAction, useLoad } from '../../components/
 import { useI18n } from '../../i18n';
 import { api, download } from '../../lib/api';
 import { formatMoney, formatQty } from '../../lib/money';
+import { useLive } from '../../lib/live';
+import { methodKey } from '../../lib/adapters';
 import { Kpi } from '../pos/Register';
 
 type ColumnType = 'TEXT' | 'MONEY' | 'QUANTITY' | 'INTEGER' | 'PERCENT';
 interface Column { key: string; label: string; type: ColumnType }
-interface Table { title: string; columns: Column[]; rows: unknown[][]; totals: unknown[] | null }
-interface ReportDocument { kind: string; title: string; period: string; tables: Table[]; notes: string[] }
+interface Table { title: string; columns: Column[]; rows: unknown[][]; total?: unknown[] }
+interface ReportDocument { code: string; title: string; from: string; to: string; tables: Table[]; notes: string[] }
+interface Dash {
+  day: string; sales: number; bills: number; averageTicket: number; openTables: number;
+  collected: { method: string; amount: number }[];
+  register: { open: boolean; status?: string; since?: string };
+  alerts: { lowStock: number; stockToFix: number; failedPrints: number };
+}
 type PeriodKind = 'DAY' | 'MONTH' | 'QUARTER' | 'YEAR' | 'CUSTOM';
 
 const today = () => new Date().toISOString().slice(0, 10);
+const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 
-/** Home of the back office: today's figures at a glance. */
+/** Business days covered by a period around a date (the server applies the day cutoff). */
+function bounds(kind: PeriodKind, date: string, from: string, to: string): { from: string; to: string } {
+  if (kind === 'CUSTOM') return { from, to };
+  const [y, m] = date.split('-').map(Number);
+  if (kind === 'DAY') return { from: date, to: date };
+  if (kind === 'MONTH') return { from: iso(y, m - 1, 1), to: iso(y, m, 0) };
+  if (kind === 'QUARTER') { const q = Math.floor((m - 1) / 3) * 3; return { from: iso(y, q, 1), to: iso(y, q + 3, 0) }; }
+  return { from: iso(y, 0, 1), to: iso(y, 11, 31) };
+}
+
+/** Home of the back office: today's figures and what needs attention. */
 export function Dashboard() {
   const { t } = useI18n();
-  const { has } = useAuth();
-  const [period, setPeriod] = useState<PeriodKind>('DAY');
-  const kind = has('REPORTS_PLUS') ? 'finance' : 'sales';
-  const { lang } = useI18n();
-  const doc = useLoad(() => api<ReportDocument>('GET', `/reports/${kind}?period=${period}&lang=${lang}`), [period, kind, lang]);
+  const dash = useLoad(() => api<Dash>('GET', '/dashboard'));
+  useLive((n) => (n.type === 'payment' || n.type === 'bill') && void dash.reload());
+  if (dash.error) return <LoadError error={dash.error} retry={dash.reload} />;
+  if (!dash.data) return <Loading />;
+  const d = dash.data;
   return (
     <div className="stack">
-      <div className="page-head">
-        <h1>{t('admin.dashboard')}</h1>
-        <div className="chips">
-          {(['DAY', 'MONTH', 'YEAR'] as PeriodKind[]).map((p) => (
-            <button key={p} className={`chip${period === p ? ' active' : ''}`} onClick={() => setPeriod(p)}>{t(`period.${p}`)}</button>
-          ))}
-        </div>
+      <div className="page-head"><h1>{t('admin.dashboard')}</h1><span className="muted num">{d.day}</span></div>
+      <div className="kpis">
+        <Kpi label={t('dash.sales')} value={d.sales} />
+        <Kpi label={t('dash.bills')} value={d.bills} plain />
+        <Kpi label={t('dash.averageTicket')} value={d.averageTicket} />
+        <Kpi label={t('dash.openTables')} value={d.openTables} plain />
       </div>
-      {doc.error ? <LoadError error={doc.error} retry={doc.reload} /> : !doc.data ? <Loading /> : kind === 'finance' ? (
-        <>
-          {doc.data.tables.map((tb) => (
-            <section key={tb.title} className="stack">
-              <h2>{tb.title}</h2>
-              <div className="kpis">
-                {tb.rows.map((r) => (
-                  <Kpi key={String(r[0])} label={String(r[0])} value={r[1] as number} plain={tb.columns[1].type !== 'MONEY'} />
-                ))}
-              </div>
-            </section>
-          ))}
-          {doc.data.notes.map((n) => <p key={n} className="muted small">{n}</p>)}
-        </>
-      ) : <ReportTables doc={doc.data} />}
+      <section className="stack tight">
+        <h2>{t('dash.collected')}</h2>
+        <div className="kpis">
+          {d.collected.length === 0 ? <span className="muted">—</span> : d.collected.map((c) => <Kpi key={c.method} label={t(`method.${methodKey(c.method)}`)} value={c.amount} />)}
+        </div>
+      </section>
+      <section className="stack tight">
+        <h2>{t('dash.attention')}</h2>
+        <div className="kpis">
+          <Kpi label={t('dash.register')} value={d.register.open ? t('dash.registerOpen') : t('dash.registerClosed')} plain />
+          <Kpi label={t('dash.lowStock')} value={d.alerts.lowStock} plain tone={d.alerts.lowStock ? 'bad' : undefined} />
+          <Kpi label={t('stock.tab.tasks')} value={d.alerts.stockToFix} plain tone={d.alerts.stockToFix ? 'bad' : undefined} />
+          <Kpi label={t('dash.failedPrints')} value={d.alerts.failedPrints} plain tone={d.alerts.failedPrints ? 'bad' : undefined} />
+        </div>
+      </section>
     </div>
   );
 }
@@ -61,26 +79,28 @@ export function Dashboard() {
 /** Any report, any period, on screen or exported. */
 export function Reports() {
   const { t, lang } = useI18n();
-  const { has } = useAuth();
-  const kinds = useLoad(() => api<{ kinds: string[] }>('GET', '/reports'));
+  const { has, can } = useAuth();
+  const kinds = useLoad(() => api<string[]>('GET', '/reports'));
   const [kind, setKind] = useState('sales');
   const [period, setPeriod] = useState<PeriodKind>('DAY');
   const [date, setDate] = useState(today());
   const [from, setFrom] = useState(today());
   const [to, setTo] = useState(today());
   const { busy, run } = useAction();
-  const query = `period=${period}&lang=${lang}` + (period === 'CUSTOM' ? `&from=${from}&to=${to}` : `&date=${date}`);
-  const available = (kinds.data?.kinds ?? []).filter((k) => k !== 'finance' || has('REPORTS_PLUS'));
-  const doc = useLoad(() => api<ReportDocument>('GET', `/reports/${kind}?${query}`), [kind, query]);
+  const b = bounds(period, date, from, to);
+  const query = `from=${b.from}&to=${b.to}&lang=${lang}`;
+  const available = (kinds.data ?? []).filter((k) => k !== 'finance' || has('REPORTS_PLUS'));
+  const doc = useLoad(() => api<ReportDocument>('GET', `/reports/${kind}?${query}&format=json`), [kind, query]);
+  const exports = has('REPORTS_PLUS') && can('reports.export');
 
   return (
     <div className="stack">
       <div className="page-head">
         <h1>{t('admin.reports')}</h1>
-        {has('REPORTS_PLUS') ? (
+        {exports ? (
           <div className="row">
-            <button className="btn" disabled={busy} onClick={() => run(() => download(`/reports/${kind}?${query}&format=pdf`, `${kind}.pdf`))}>PDF</button>
-            <button className="btn" disabled={busy} onClick={() => run(() => download(`/reports/${kind}?${query}&format=xlsx`, `${kind}.xlsx`))}>Excel</button>
+            <button className="btn" disabled={busy} onClick={() => run(() => download(`/reports/${kind}?${query}&format=pdf`, `${kind}_${b.from}_${b.to}.pdf`))}>PDF</button>
+            <button className="btn" disabled={busy} onClick={() => run(() => download(`/reports/${kind}?${query}&format=xlsx`, `${kind}_${b.from}_${b.to}.xlsx`))}>Excel</button>
           </div>
         ) : <span className="muted small">{t('reports.exportsNeedPlus')}</span>}
       </div>
@@ -121,7 +141,7 @@ function ReportTables({ doc }: { doc: ReportDocument }) {
   };
   return (
     <div className="stack">
-      <div className="muted">{doc.period}</div>
+      <div className="muted num">{doc.from === doc.to ? doc.from : `${doc.from} → ${doc.to}`}</div>
       {doc.tables.map((tb) => (
         <section key={tb.title} className="stack tight">
           <h2>{tb.title}</h2>
@@ -134,7 +154,7 @@ function ReportTables({ doc }: { doc: ReportDocument }) {
                   <tr key={i}>{tb.columns.map((c, j) => <td key={c.key} className={c.type === 'TEXT' ? '' : 'n'}>{cell(r[j], c.type)}</td>)}</tr>
                 ))}
               </tbody>
-              {tb.totals && <tfoot><tr>{tb.columns.map((c, j) => <td key={c.key} className={c.type === 'TEXT' ? '' : 'n'}>{cell(tb.totals![j], c.type)}</td>)}</tr></tfoot>}
+              {tb.total && <tfoot><tr>{tb.columns.map((c, j) => <td key={c.key} className={c.type === 'TEXT' ? '' : 'n'}>{cell(tb.total![j], c.type)}</td>)}</tr></tfoot>}
             </table>
           </div>
         </section>

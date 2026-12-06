@@ -260,6 +260,9 @@ export class PlatformController {
     return this.platform.setSubscription(id, feature, dto);
   }
 
+  @Get('platform/features') @RequirePermission('platform.restaurants')
+  features() { return Object.entries(FEATURES).map(([code, name]) => ({ code, name })); }
+
   @Get('platform/team') @RequirePermission('platform.team')
   team() { return this.platform.team(); }
 

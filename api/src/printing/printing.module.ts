@@ -125,6 +125,13 @@ export class PrintingService {
     });
   }
 
+  /** Whether the print bridge has a token and has called in during the last two minutes (IMP-06). */
+  async bridgeStatus(restaurantId: string) {
+    const b = await this.prisma.base.printBridge.findUnique({ where: { restaurantId } }); // not a tenant model: filter by hand
+    const online = !!b?.lastSeenAt && Date.now() - b.lastSeenAt.getTime() < 120_000;
+    return { configured: !!b, online, lastSeenAt: b?.lastSeenAt ?? null };
+  }
+
   /** New bridge token for the restaurant (shown once, replaces the old one). */
   async bridgeToken(restaurantId: string, user: AuthUser) {
     const token = 'pb_' + randomToken(24);
@@ -207,6 +214,8 @@ export class PrintingController {
   create(@RestaurantId() rid: string, @Body() dto: PrinterDto) { return this.printing.createPrinter(rid, dto); }
   @Patch('printers/:id') @RequirePermission('printers.manage')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PrinterDto) { return this.printing.updatePrinter(id, dto); }
+  @Get('printers/bridge') @RequirePermission('printers.manage')
+  bridge(@RestaurantId() rid: string) { return this.printing.bridgeStatus(rid); }
   @Post('printers/bridge-token') @RequirePermission('printers.manage')
   token(@RestaurantId() rid: string, @CurrentUser() u: AuthUser) { return this.printing.bridgeToken(rid, u); }
 
